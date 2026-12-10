@@ -1,0 +1,222 @@
+<template>
+  <v-dialog v-model="visible" max-width="680" scrollable>
+    <v-card rounded="xl">
+      <v-card-title class="d-flex align-center">
+        <v-icon class="mr-2" color="primary"> mdi-update </v-icon>
+        PWA 版本管理
+        <v-spacer />
+        <v-btn icon="mdi-close" variant="text" @click="visible = false" />
+      </v-card-title>
+      <v-card-subtitle>
+        当前版本 {{ appVersion }} · {{ standalone ? 'PWA 独立窗口' : '浏览器' }}
+      </v-card-subtitle>
+      <v-card-text>
+        <v-alert class="mb-3" color="info" density="compact" variant="tonal">
+          更新会下载最新版本并重启应用；回退会使用本机保存的版本快照，离线也可回到旧版本。
+          每个版本需要在本机运行过一次并完成缓存后才会生成快照，从未运行过的旧版本无法回退。
+        </v-alert>
+
+        <div class="d-flex flex-wrap gap-2 mb-3">
+          <v-btn
+            :loading="updating"
+            color="primary"
+            prepend-icon="mdi-cloud-download"
+            variant="flat"
+            @click="handleUpdate"
+          >
+            检查并更新
+          </v-btn>
+          <v-btn prepend-icon="mdi-history" variant="tonal" @click="refresh"> 刷新版本列表 </v-btn>
+          <v-btn
+            :loading="snapshotting"
+            prepend-icon="mdi-content-save"
+            variant="tonal"
+            @click="handleSnapshot"
+          >
+            补存当前快照
+          </v-btn>
+          <v-spacer />
+          <v-btn color="warning" prepend-icon="mdi-backup-restore" variant="text" @click="handleRestore">
+            恢复最新版本
+          </v-btn>
+        </div>
+
+        <div class="text-subtitle-2 mb-2">版本历史</div>
+        <v-list class="version-list" density="comfortable">
+          <v-list-item v-for="entry in history" :key="entry.version">
+            <template #prepend>
+              <v-icon :color="isCurrent(entry) ? 'success' : 'grey'">
+                {{ isCurrent(entry) ? 'mdi-check-circle' : 'mdi-history' }}
+              </v-icon>
+            </template>
+            <v-list-item-title class="d-flex align-center gap-2">
+              <span v-if="entry.title" class="font-weight-medium">{{ entry.title }}</span>
+              <span>{{ entry.version }}</span>
+              <v-chip v-if="isCurrent(entry)" color="success" size="x-small" variant="tonal">
+                当前
+              </v-chip>
+              <v-chip v-else-if="entry.archived" color="grey" size="x-small" variant="tonal">
+                归档
+              </v-chip>
+              <v-chip v-else-if="snapshots[entry.version]" color="info" size="x-small" variant="tonal">
+                可回退
+              </v-chip>
+              <v-chip v-else color="grey" size="x-small" variant="tonal"> 无快照 </v-chip>
+            </v-list-item-title>
+            <v-list-item-subtitle>
+              {{ formatDate(entry.date) }}
+              <span v-if="entry.archived"> · 归档记录，本机无快照时不可回退</span>
+            </v-list-item-subtitle>
+            <div class="version-changelog">
+              <div v-for="(line, index) in entry.changelog || []" :key="index">· {{ line }}</div>
+            </div>
+            <template #append>
+              <v-btn
+                :disabled="isCurrent(entry) || !snapshots[entry.version]"
+                color="warning"
+                size="small"
+                variant="tonal"
+                @click="handleRollback(entry)"
+              >
+                回退
+              </v-btn>
+            </template>
+          </v-list-item>
+        </v-list>
+        <div v-if="!history.length" class="text-center text-medium-emphasis py-4">
+          暂无版本记录
+        </div>
+      </v-card-text>
+      <v-card-actions>
+        <v-spacer />
+        <v-btn color="primary" variant="text" @click="visible = false"> 关闭 </v-btn>
+      </v-card-actions>
+    </v-card>
+
+    <v-snackbar v-model="snackbar" :color="snackbarColor" :timeout="3500">
+      {{ message }}
+    </v-snackbar>
+  </v-dialog>
+</template>
+
+<script>
+import {
+  APP_VERSION,
+  getVersionHistory,
+  recordCurrentVersion,
+  hasSnapshot,
+  applyUpdate,
+  rollbackTo,
+  restoreLatest,
+  isPwaStandalone,
+} from '@/utils/pwaVersions'
+
+export default {
+  name: 'PwaVersionDialog',
+  props: {
+    modelValue: {
+      type: Boolean,
+      default: false,
+    },
+  },
+  emits: ['update:modelValue'],
+  data() {
+    return {
+      history: [],
+      snapshots: {},
+      appVersion: APP_VERSION,
+      standalone: isPwaStandalone(),
+      updating: false,
+      snapshotting: false,
+      snackbar: false,
+      message: '',
+      snackbarColor: 'info',
+    }
+  },
+  computed: {
+    visible: {
+      get() {
+        return this.modelValue
+      },
+      set(value) {
+        this.$emit('update:modelValue', value)
+      },
+    },
+  },
+  watch: {
+    modelValue(value) {
+      if (value) this.refresh()
+    },
+  },
+  methods: {
+    notify(message, color = 'info') {
+      this.message = message
+      this.snackbarColor = color
+      this.snackbar = true
+    },
+    isCurrent(entry) {
+      return entry.version === this.appVersion
+    },
+    formatDate(date) {
+      if (!date) return ''
+      try {
+        return new Date(date).toLocaleString('zh-CN')
+      } catch {
+        return date
+      }
+    },
+    async refresh() {
+      this.history = await recordCurrentVersion()
+      const map = {}
+      for (const entry of this.history) {
+        map[entry.version] = await hasSnapshot(entry.version)
+      }
+      this.snapshots = map
+    },
+    async handleUpdate() {
+      this.updating = true
+      const result = await applyUpdate()
+      this.updating = false
+      this.notify(result.message, result.ok ? 'success' : 'error')
+    },
+    async handleRollback(entry) {
+      const result = await rollbackTo(entry.version)
+      this.notify(result.message, result.ok ? 'warning' : 'error')
+    },
+    async handleSnapshot() {
+      this.snapshotting = true
+      try {
+        await recordCurrentVersion()
+        await this.refresh()
+        this.notify('当前版本快照已更新', 'success')
+      } catch {
+        this.notify('快照保存失败，请确认已联网并刷新页面', 'error')
+      } finally {
+        this.snapshotting = false
+      }
+    },
+    async handleRestore() {
+      const result = await restoreLatest()
+      this.notify(result.message, result.ok ? 'success' : 'error')
+    },
+  },
+}
+</script>
+
+<style scoped>
+.gap-2 {
+  gap: 8px;
+}
+
+.version-list {
+  border: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  border-radius: 12px;
+}
+
+.version-changelog {
+  font-size: 0.74rem;
+  opacity: 0.7;
+  margin-top: 4px;
+  line-height: 1.5;
+}
+</style>

@@ -1,0 +1,8 @@
+node_modules
+.git
+.github
+.claude
+apps/web
+apps/dashboard
+examples
+*.md
