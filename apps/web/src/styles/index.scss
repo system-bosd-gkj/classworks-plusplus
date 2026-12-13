@@ -53,12 +53,11 @@ body.energy-saving {
 // 添加卡片发光效果
 .glow-track {
   position: relative;
-  overflow: hidden;
+  /* 使用 clip 代替 hidden，避免裁剪 + 圆角在部分 GPU 上产生顶部黑色条纹 */
+  overflow: clip;
   transition: all 0.3s ease;
-  /* 避免 backdrop-filter + overflow 在部分一体机 GPU 上出现黑色闪烁条纹 */
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  transform: translateZ(0);
 
   &::before {
     content: '';

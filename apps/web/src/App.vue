@@ -113,6 +113,12 @@ function applyAccentColor(color) {
   }
 }
 
+// ---- 作业 / 时间卡片楷体 ----
+function applyCardFont() {
+  if (typeof document === 'undefined') return
+  document.body.classList.toggle('cards-kaiti', getSetting('display.cardKaiti') === true)
+}
+
 function sampleColorFromImage(src) {
   return new Promise((resolve) => {
     if (!src) return resolve('')
@@ -409,6 +415,7 @@ onMounted(() => {
   themeStyle.value = resolveTheme(getSetting('theme.style') || 'classic')
   syncThemeEffects()
   applyAccentColor(getSetting('theme.accentColor'))
+  applyCardFont()
   window.addEventListener('classworks-pick-accent', pickAccentFromBackground)
 
   // 记录 PWA 版本并尝试保存本地快照（失败不影响使用）
@@ -428,6 +435,9 @@ onMounted(() => {
     }
     if (!changedKey || changedKey === 'theme.accentColor') {
       applyAccentColor(getSetting('theme.accentColor'))
+    }
+    if (!changedKey || changedKey === 'display.cardKaiti') {
+      applyCardFont()
     }
     if (!changedKey || changedKey === 'performance.energySaving') {
       isEnergySaving.value = getSetting('performance.energySaving') === true
@@ -535,6 +545,22 @@ body.theme-liquid {
   color: rgba(255, 255, 255, 0.92);
 }
 
+/* PWA 独立窗口（Edge 等）隐藏滚动条，避免右侧出现常驻滚动条 */
+@media (display-mode: standalone) {
+  html,
+  body {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  *::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+}
+
 /* 顶栏与侧栏同样玻璃化，让主题差异更明显 */
 body.theme-liquid .v-app-bar {
   background: rgba(12, 16, 28, 0.55) !important;
@@ -577,10 +603,27 @@ body:not(.theme-liquid) .glass-card {
   background: rgba(var(--v-theme-surface), 0.72) !important;
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
+  background-clip: padding-box;
+  isolation: isolate;
+}
+
+body:not(.theme-liquid) .time-card {
+  background-clip: padding-box;
+  isolation: isolate;
 }
 
 body:not(.theme-liquid) .v-theme--dark .glass-card {
   background: rgba(var(--v-theme-surface), 0.68) !important;
+}
+
+/* 百宝箱：作业卡片与时间卡片使用楷体 */
+body.cards-kaiti .glass-card .homework-text,
+body.cards-kaiti .glass-card .homework-item,
+body.cards-kaiti .glass-card .v-card-text,
+body.cards-kaiti .time-card,
+body.cards-kaiti .time-card .time-display,
+body.cards-kaiti .time-card .v-card-text {
+  font-family: 'KaiTi', '楷体', 'STKaiti', 'Kaiti SC', 'SimKai', serif !important;
 }
 
 /* 作业卡片内部的列表/标题/正文保持透明，避免与卡片底色出现色差 */
@@ -698,6 +741,31 @@ body.theme-liquid .v-btn::before {
   pointer-events: none;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), transparent 45%);
   opacity: 0.7;
+}
+
+/* ===== 液态玻璃库参数对齐（liquid-glass-webgl） =====
+   该库为 React / Next.js 实现，组件无法直接在 Vue 中复制；
+   这里按其默认参数统一所有液态玻璃控件的模糊、饱和度、表面色与高光。 */
+body.theme-liquid {
+  --lg-blur: 18px;
+  --lg-surface: rgba(255, 255, 255, 0.12);
+  --lg-surface-strong: rgba(255, 255, 255, 0.18);
+  --lg-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --lg-shadow: 0 14px 40px rgba(0, 0, 0, 0.34);
+}
+
+body.theme-liquid .v-btn:not(.v-btn--variant-text):not(.v-btn--variant-plain),
+body.theme-liquid .v-chip,
+body.theme-liquid .v-field,
+body.theme-liquid .v-list:not(.homework-list),
+body.theme-liquid .v-alert,
+body.theme-liquid .v-toolbar,
+body.theme-liquid .v-app-bar,
+body.theme-liquid .v-navigation-drawer,
+body.theme-liquid .time-card,
+body.theme-liquid .timetable-bar {
+  -webkit-backdrop-filter: blur(var(--lg-blur)) saturate(150%);
+  backdrop-filter: blur(var(--lg-blur)) saturate(150%);
 }
 
 body.theme-liquid .v-tab {

@@ -190,6 +190,7 @@
         @open-change-lessons="changeLessonDialog = true"
         @open-pwa="pwaDialog = true"
         @open-unfinished-stats="state.showUnfinishedStats = true"
+        @open-future-homework="futureHomeworkDialog = true"
       />
 
       <unfinished-stats-bar
@@ -214,6 +215,12 @@
         v-model="changeLessonDialog"
         :date="state.selectedDateObj"
         @saved="onTimetableChanged"
+      />
+
+      <future-homework-dialog
+        v-model="futureHomeworkDialog"
+        :subjects="state.availableSubjects"
+        @saved="onFutureHomeworkSaved"
       />
 
       <pwa-version-dialog v-model="pwaDialog" />
@@ -521,6 +528,10 @@ const ChangeLessonDialog = defineAsyncComponent({
   loader: () => import('@/components/home/ChangeLessonDialog.vue'),
   delay: 0,
 })
+const FutureHomeworkDialog = defineAsyncComponent({
+  loader: () => import('@/components/home/FutureHomeworkDialog.vue'),
+  delay: 0,
+})
 const PwaVersionDialog = defineAsyncComponent({
   loader: () => import('@/components/PwaVersionDialog.vue'),
   delay: 0,
@@ -566,6 +577,7 @@ const ExamConfigEditor = defineAsyncComponent({
 })
 import dataProvider, { syncManager } from '@/utils/dataProvider'
 import { clearAllCacheEntries } from '@/utils/cacheManager'
+import { getFutureHomeworkFor } from '@/utils/futureHomework'
 import { useExamStore } from '@/stores/examStore'
 import { getSetting, watchSettings, setSetting, settingsDefinitions } from '@/utils/settings'
 
@@ -614,6 +626,7 @@ export default {
     UafTransferDialog,
     TimetableBar,
     ChangeLessonDialog,
+    FutureHomeworkDialog,
     PwaVersionDialog,
     PerformanceMonitor,
   },
@@ -645,6 +658,8 @@ export default {
       upcomingExams: [],
       dataKey: '',
       provider: '',
+      futureHomeworkDialog: false,
+      futureHomeworkRev: 0,
       useDisplay: useDisplay,
       state: {
         classNumber: '',
@@ -827,6 +842,9 @@ export default {
     },
     sortedItems() {
       const items = []
+      // 依赖未来作业版本号，布置/删除后自动重算
+      void this.futureHomeworkRev
+      const futureHomework = getFutureHomeworkFor(this.state.dateString)
 
       // 如果是移动端，添加出勤卡片
       if (this.isMobile) {
@@ -864,9 +882,13 @@ export default {
       for (const subject of this.state.availableSubjects) {
         const subjectKey = subject.name
         const subjectData = this.state.boardData.homework[subjectKey]
+        const futureLines = futureHomework[subjectKey] || []
+        const content = [subjectData?.content, ...futureLines]
+          .filter((line) => line && line.trim())
+          .join('\n')
 
-        if (subjectData && subjectData.content) {
-          const lineCount = subjectData.content.split('\n').filter((line) => line.trim()).length
+        if (content) {
+          const lineCount = content.split('\n').filter((line) => line.trim()).length
           // Estimate height in pixels: title(64) + padding(32) + lines * line-height(24) + extra
           const estimatedHeight = 100 + lineCount * 24
 
@@ -874,8 +896,8 @@ export default {
             key: subjectKey,
             name: subjectKey,
             type: 'homework',
-            content: subjectData.content,
-            tags: Array.isArray(subjectData.tags) ? subjectData.tags : [],
+            content,
+            tags: Array.isArray(subjectData?.tags) ? subjectData.tags : [],
             order: subject.order,
             rowSpan: estimatedHeight, // Used for sorting only
           })
@@ -929,11 +951,16 @@ export default {
       return items
     },
     unusedSubjects() {
-      const usedKeys = Object.keys(this.state.boardData.homework).filter((key) =>
-        this.state.boardData.homework[key].content?.trim(),
+      void this.futureHomeworkRev
+      const futureHomework = getFutureHomeworkFor(this.state.dateString)
+      const usedKeys = Object.keys(this.state.boardData.homework).filter(
+        (key) => this.state.boardData.homework[key].content?.trim(),
       )
       return this.state.availableSubjects
-        .filter((subject) => !usedKeys.includes(subject.name))
+        .filter(
+          (subject) =>
+            !usedKeys.includes(subject.name) && !(futureHomework[subject.name] || []).length,
+        )
         .sort((a, b) => a.order - b.order)
     },
     emptySubjects() {
@@ -1886,6 +1913,10 @@ export default {
 
     onTimetableChanged() {
       this.settingsTick++
+    },
+
+    onFutureHomeworkSaved() {
+      this.futureHomeworkRev += 1
     },
 
     toggleCompact() {

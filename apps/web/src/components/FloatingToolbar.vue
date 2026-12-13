@@ -105,6 +105,24 @@
                   <v-list-item-subtitle>帧率 / 内存 / 长任务</v-list-item-subtitle>
                 </v-list-item>
                 <v-divider class="my-1" />
+                <v-list-item @click="setHandwriting(!handwriting)">
+                  <template #prepend>
+                    <v-icon> mdi-fountain-pen-tip </v-icon>
+                  </template>
+                  <v-list-item-title>一言手写字体</v-list-item-title>
+                  <v-list-item-subtitle>英文 Inkfree · 中文华文行楷</v-list-item-subtitle>
+                  <template #append>
+                    <v-switch
+                      :model-value="handwriting"
+                      color="primary"
+                      density="compact"
+                      hide-details
+                      @click.stop
+                      @update:model-value="setHandwriting"
+                    />
+                  </template>
+                </v-list-item>
+                <v-divider class="my-1" />
                 <div class="px-3 py-2">
                   <div class="text-caption mb-2">强调色</div>
                   <div class="d-flex flex-wrap align-center" style="gap: 6px">
@@ -206,9 +224,10 @@
 
 <script>
 import GlassPanel from '@/components/glass/GlassPanel.vue'
-import { getSetting, setSetting } from '@/utils/settings'
+import { getSetting, setSetting, watchSettings } from '@/utils/settings'
 
 const POS_KEY = 'classworks-floating-toolbar-pos-v2'
+const AUTO_MINIMIZE_DELAY = 60 * 1000
 
 export default {
   name: 'FloatingToolbar',
@@ -267,6 +286,12 @@ export default {
       resizeObserver: null,
       accentColor: getSetting('theme.accentColor') || '#1976d2',
       accentPresets: ['#1976d2', '#7c4dff', '#00a86b', '#ff7043', '#e91e63', '#00acc1'],
+      autoMinimize: getSetting('display.toolbarAutoMinimize') === true,
+      handwriting: getSetting('hitokoto.handwriting') === true,
+      autoMinimized: false,
+      rememberedPos: null,
+      idleTimer: null,
+      unwatchSettings: null,
     }
   },
   computed: {
@@ -296,9 +321,12 @@ export default {
         this.measure()
         if (this.pos.x != null) {
           this.pos = this.clampPosition(this.pos.x, this.pos.y)
-          this.savePosition()
+          // 自动收起时保留吸附位置，不覆盖隐藏前记录的坐标
+          if (!this.autoMinimized) this.savePosition()
         }
       })
+      if (this.collapsed) this.clearIdleTimer()
+      else this.startIdleTimer()
     },
   },
   mounted() {
@@ -308,9 +336,23 @@ export default {
       this.observeSize()
     })
     window.addEventListener('resize', this.onResize)
+    window.addEventListener('pointerdown', this.onUserActivity, true)
+    window.addEventListener('keydown', this.onUserActivity, true)
+    this.unwatchSettings = watchSettings(() => {
+      const next = getSetting('display.toolbarAutoMinimize') === true
+      if (next === this.autoMinimize) return
+      this.autoMinimize = next
+      if (next) this.startIdleTimer()
+      else this.clearIdleTimer()
+    })
+    this.startIdleTimer()
   },
   beforeUnmount() {
+    this.clearIdleTimer()
+    if (this.unwatchSettings) this.unwatchSettings()
     window.removeEventListener('resize', this.onResize)
+    window.removeEventListener('pointerdown', this.onUserActivity, true)
+    window.removeEventListener('keydown', this.onUserActivity, true)
     window.removeEventListener('pointermove', this.onDragMove)
     window.removeEventListener('pointerup', this.endDrag)
     if (this.resizeObserver) {
@@ -319,6 +361,41 @@ export default {
     }
   },
   methods: {
+    onUserActivity() {
+      if (!this.autoMinimize || this.collapsed) return
+      this.startIdleTimer()
+    },
+    startIdleTimer() {
+      this.clearIdleTimer()
+      if (!this.autoMinimize || this.collapsed) return
+      this.idleTimer = setTimeout(() => {
+        this.autoMinimizeNow()
+      }, AUTO_MINIMIZE_DELAY)
+    },
+    clearIdleTimer() {
+      if (this.idleTimer) {
+        clearTimeout(this.idleTimer)
+        this.idleTimer = null
+      }
+    },
+    autoMinimizeNow() {
+      if (this.collapsed || this.dragging) return
+      this.measure()
+      this.rememberedPos = { x: this.pos.x, y: this.pos.y }
+      this.autoMinimized = true
+      this.collapsed = true
+      // 收起后吸附到屏幕左端，纵向保持原位
+      this.pos = { x: 0, y: this.clampPosition(0, this.pos.y).y }
+    },
+    restoreAfterAutoMinimize() {
+      if (!this.autoMinimized) return
+      this.autoMinimized = false
+      if (this.rememberedPos) {
+        this.pos = this.clampPosition(this.rememberedPos.x, this.rememberedPos.y)
+        this.savePosition()
+      }
+      this.rememberedPos = null
+    },
     handleDateSelect(newDate) {
       this.$emit('date-select', newDate)
     },
@@ -326,6 +403,10 @@ export default {
       if (!/^#[0-9a-fA-F]{6}$/.test(color)) return
       this.accentColor = color
       setSetting('theme.accentColor', color)
+    },
+    setHandwriting(value) {
+      this.handwriting = value === true
+      setSetting('hitokoto.handwriting', this.handwriting)
     },
     pickAccent() {
       window.dispatchEvent(new CustomEvent('classworks-pick-accent'))
@@ -434,7 +515,10 @@ export default {
       window.removeEventListener('pointerup', this.endDrag)
       window.removeEventListener('pointercancel', this.endDrag)
       this.savePosition()
-      if (this.expandOnClick && !this.dragMoved) this.collapsed = false
+      if (this.expandOnClick && !this.dragMoved) {
+        this.collapsed = false
+        this.restoreAfterAutoMinimize()
+      }
       this.expandOnClick = false
     },
     onResize() {

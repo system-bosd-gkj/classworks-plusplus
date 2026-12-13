@@ -256,6 +256,27 @@ const settingsDefinitions = {
     icon: 'mdi-clock-fast',
     // 启用后，迟到的人数也会计入出勤人数
   },
+  'display.toolbarAutoMinimize': {
+    type: 'boolean',
+    default: false,
+    description: '字号浮窗 1 分钟未操作自动收起',
+    icon: 'mdi-dock-left',
+    // 启用后，字号浮窗在 1 分钟无操作时自动收起并吸附到屏幕左端
+  },
+  'display.cardKaiti': {
+    type: 'boolean',
+    default: false,
+    description: '作业与时间卡片使用楷体',
+    icon: 'mdi-format-font',
+    // 启用后，作业卡片与时间卡片正文使用楷体显示
+  },
+  'hitokoto.handwriting': {
+    type: 'boolean',
+    default: false,
+    description: '一言使用手写字体',
+    icon: 'mdi-fountain-pen-tip',
+    // 启用后，一言英文使用 Inkfree、中文使用华文行楷
+  },
   // 服务器设置（合并了数据提供者设置）
   'server.domain': {
     type: 'string',

@@ -161,6 +161,10 @@
           <storage-settings-card border />
         </v-tabs-window-item>
 
+        <v-tabs-window-item value="treasure">
+          <treasure-box-card border />
+        </v-tabs-window-item>
+
         <v-tabs-window-item value="developer">
           <settings-card border icon="mdi-developer-board" title="开发者选项">
             <v-list>
@@ -236,6 +240,7 @@ import NoiseSettingsCard from '@/components/settings/cards/NoiseSettingsCard.vue
 import BackgroundSettingsCard from '@/components/settings/cards/BackgroundSettingsCard.vue'
 import TimetableSettingsCard from '@/components/settings/cards/TimetableSettingsCard.vue'
 import StorageSettingsCard from '@/components/settings/cards/StorageSettingsCard.vue'
+import TreasureBoxCard from '@/components/settings/cards/TreasureBoxCard.vue'
 
 export default {
   name: 'Settings',
@@ -263,6 +268,7 @@ export default {
     BackgroundSettingsCard,
     TimetableSettingsCard,
     StorageSettingsCard,
+    TreasureBoxCard,
   },
   setup() {
     const { mobile } = useDisplay()
@@ -427,6 +433,11 @@ export default {
           title: '关于',
           icon: 'mdi-information',
           value: 'about',
+        },
+        {
+          title: '百宝箱',
+          icon: 'mdi-treasure-chest',
+          value: 'treasure',
         },
       ],
       drawer: false,

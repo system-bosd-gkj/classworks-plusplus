@@ -104,6 +104,77 @@
         <div v-if="!history.length" class="text-center text-medium-emphasis py-4">
           暂无版本记录
         </div>
+
+        <div class="d-flex align-center mt-4 mb-2">
+          <div class="text-subtitle-2">GitHub 历史版本</div>
+          <v-spacer />
+          <v-btn
+            :loading="loadingRemote"
+            prepend-icon="mdi-cloud-refresh"
+            size="small"
+            variant="text"
+            @click="loadRemoteReleases"
+          >
+            获取列表
+          </v-btn>
+        </div>
+        <v-alert v-if="remoteError" class="mb-2" color="error" density="compact" variant="tonal">
+          {{ remoteError }}
+        </v-alert>
+        <v-list v-if="remoteReleases.length" class="version-list" density="comfortable">
+          <v-list-item v-for="release in remoteReleases" :key="release.version">
+            <template #prepend>
+              <v-icon :color="snapshots[release.version] ? 'info' : 'grey'">
+                mdi-github
+              </v-icon>
+            </template>
+            <v-list-item-title class="d-flex align-center gap-2">
+              <span class="font-weight-medium">{{ release.title }}</span>
+              <v-chip v-if="release.prerelease" color="deep-purple" size="x-small" variant="tonal">
+                Beta
+              </v-chip>
+              <v-chip
+                v-if="snapshots[release.version]"
+                color="info"
+                size="x-small"
+                variant="tonal"
+              >
+                已下载
+              </v-chip>
+            </v-list-item-title>
+            <v-list-item-subtitle>
+              {{ formatDate(release.date) }} · {{ release.version }}
+            </v-list-item-subtitle>
+            <div class="version-changelog">
+              <div v-for="(line, index) in release.changelog" :key="index">· {{ line }}</div>
+            </div>
+            <template #append>
+              <v-btn
+                v-if="!snapshots[release.version]"
+                :disabled="!release.asset || Boolean(downloadingVersion)"
+                :loading="downloadingVersion === release.version"
+                color="primary"
+                size="small"
+                variant="tonal"
+                @click="handleRemoteDownload(release)"
+              >
+                {{ release.asset ? '下载' : '无安装包' }}
+              </v-btn>
+              <v-btn
+                v-else
+                color="warning"
+                size="small"
+                variant="tonal"
+                @click="handleRollback(release)"
+              >
+                回退
+              </v-btn>
+            </template>
+          </v-list-item>
+        </v-list>
+        <div v-else-if="!loadingRemote" class="text-caption text-medium-emphasis mb-2">
+          点击「获取列表」从 GitHub 读取历史版本（经公共镜像加速）。
+        </div>
       </v-card-text>
       <v-card-actions>
         <v-spacer />
@@ -120,7 +191,6 @@
 <script>
 import {
   APP_VERSION,
-  getVersionHistory,
   recordCurrentVersion,
   hasSnapshot,
   applyUpdate,
@@ -128,6 +198,8 @@ import {
   restoreLatest,
   isPwaStandalone,
   getLtsVersion,
+  fetchGithubReleases,
+  downloadReleaseSnapshot,
 } from '@/utils/pwaVersions'
 
 export default {
@@ -148,6 +220,10 @@ export default {
       standalone: isPwaStandalone(),
       updating: false,
       snapshotting: false,
+      loadingRemote: false,
+      downloadingVersion: '',
+      remoteReleases: [],
+      remoteError: '',
       snackbar: false,
       message: '',
       snackbarColor: 'info',
@@ -187,12 +263,34 @@ export default {
     },
     async refresh() {
       this.history = await recordCurrentVersion()
+      await this.refreshSnapshotMap()
+      this.ltsVersion = getLtsVersion()
+    },
+    async refreshSnapshotMap() {
       const map = {}
-      for (const entry of this.history) {
+      for (const entry of [...this.history, ...this.remoteReleases]) {
         map[entry.version] = await hasSnapshot(entry.version)
       }
       this.snapshots = map
-      this.ltsVersion = getLtsVersion()
+    },
+    async loadRemoteReleases() {
+      this.loadingRemote = true
+      this.remoteError = ''
+      try {
+        this.remoteReleases = await fetchGithubReleases()
+        await this.refreshSnapshotMap()
+      } catch (error) {
+        this.remoteError = `获取 GitHub 版本失败：${error.message || '网络错误'}`
+      } finally {
+        this.loadingRemote = false
+      }
+    },
+    async handleRemoteDownload(release) {
+      this.downloadingVersion = release.version
+      const result = await downloadReleaseSnapshot(release)
+      this.downloadingVersion = ''
+      this.notify(result.message, result.ok ? 'success' : 'error')
+      if (result.ok) await this.refreshSnapshotMap()
     },
     async handleUpdate() {
       this.updating = true

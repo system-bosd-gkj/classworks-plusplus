@@ -86,6 +86,17 @@
     </v-btn>
 
     <v-btn
+      v-if="showFutureHomeworkButton"
+      class="ml-2"
+      color="deep-purple-darken-1"
+      prepend-icon="mdi-calendar-plus"
+      size="large"
+      @click="$emit('open-future-homework')"
+    >
+      布置未来作业
+    </v-btn>
+
+    <v-btn
       v-if="showChangeLessonButton"
       class="ml-2"
       color="cyan-darken-2"
@@ -165,6 +176,10 @@ export default {
     uafTransferLoading: Boolean,
     showChangeLessonButton: Boolean,
     showUnfinishedStatsButton: Boolean,
+    showFutureHomeworkButton: {
+      type: Boolean,
+      default: true,
+    },
   },
   emits: [
     'upload',
@@ -178,6 +193,7 @@ export default {
     'open-change-lessons',
     'open-pwa',
     'open-unfinished-stats',
+    'open-future-homework',
   ],
 }
 </script>

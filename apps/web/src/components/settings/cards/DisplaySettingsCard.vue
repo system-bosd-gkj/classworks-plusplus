@@ -52,9 +52,6 @@
       <setting-item :setting-key="'performance.startupCache'" />
 
       <v-divider class="my-2" />
-      <setting-item :setting-key="'performance.energySaving'" />
-
-      <v-divider class="my-2" />
       <setting-item :setting-key="'display.showAntiScreenBurnCard'" />
 
       <v-divider class="my-2" />

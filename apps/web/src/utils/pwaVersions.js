@@ -325,3 +325,135 @@ export async function restoreLatest() {
     return { ok: false, message: error.message || '恢复失败' }
   }
 }
+
+// ---- GitHub 历史版本（经公共镜像加速） ----
+export const GITHUB_REPO = 'system-bosd-gkj/classworks-plusplus'
+const GITHUB_API = `https://api.github.com/repos/${GITHUB_REPO}/releases`
+const GITHUB_MIRRORS = ['', 'https://gh-proxy.com/', 'https://ghfast.top/']
+
+async function fetchWithMirror(url, options = {}) {
+  let lastError = null
+  for (const prefix of GITHUB_MIRRORS) {
+    try {
+      const response = await fetch(prefix + url, options)
+      if (response.ok) return response
+      lastError = new Error(`HTTP ${response.status}`)
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError || new Error('网络请求失败')
+}
+
+/** 读取 GitHub Release 列表（含安装包信息） */
+export async function fetchGithubReleases() {
+  const response = await fetchWithMirror(GITHUB_API, {
+    headers: { Accept: 'application/vnd.github+json' },
+  })
+  const list = await response.json()
+  if (!Array.isArray(list)) throw new Error('GitHub 返回数据格式异常')
+  return list.map((release) => {
+    const asset = (release.assets || []).find((item) => /\.zip$/i.test(item.name || ''))
+    return {
+      version: release.tag_name,
+      title: release.name || release.tag_name,
+      date: release.published_at,
+      prerelease: Boolean(release.prerelease),
+      changelog: String(release.body || '')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .slice(0, 6),
+      asset: asset
+        ? { name: asset.name, url: asset.browser_download_url, size: asset.size }
+        : null,
+    }
+  })
+}
+
+async function inflateRaw(bytes) {
+  const Decompressor = globalThis.DecompressionStream
+  if (typeof Decompressor === 'undefined') {
+    throw new Error('当前浏览器不支持解压安装包')
+  }
+  const stream = new Blob([bytes]).stream().pipeThrough(new Decompressor('deflate-raw'))
+  return new Uint8Array(await new Response(stream).arrayBuffer())
+}
+
+/** 把 zip 安装包写入版本快照缓存，供 rollback-sw.js 使用 */
+async function writeZipToSnapshot(version, buffer) {
+  if (typeof caches === 'undefined') throw new Error('当前环境不支持缓存')
+  const view = new DataView(buffer)
+  const bytes = new Uint8Array(buffer)
+  let eocd = -1
+  const minOffset = Math.max(0, bytes.length - 66000)
+  for (let i = bytes.length - 22; i >= minOffset; i--) {
+    if (view.getUint32(i, true) === 0x06054b50) {
+      eocd = i
+      break
+    }
+  }
+  if (eocd < 0) throw new Error('安装包不是有效的 ZIP 文件')
+
+  const count = view.getUint16(eocd + 10, true)
+  const cdOffset = view.getUint32(eocd + 16, true)
+  const decoder = new TextDecoder()
+  const cacheName = `cw-snapshot-${version}`
+  if (await caches.has(cacheName)) await caches.delete(cacheName)
+  const cache = await caches.open(cacheName)
+
+  let pointer = cdOffset
+  let foundIndex = false
+  for (let i = 0; i < count; i++) {
+    if (view.getUint32(pointer, true) !== 0x02014b50) break
+    const method = view.getUint16(pointer + 10, true)
+    const compressedSize = view.getUint32(pointer + 20, true)
+    const nameLength = view.getUint16(pointer + 28, true)
+    const extraLength = view.getUint16(pointer + 30, true)
+    const commentLength = view.getUint16(pointer + 32, true)
+    const localOffset = view.getUint32(pointer + 42, true)
+    const name = decoder.decode(bytes.subarray(pointer + 46, pointer + 46 + nameLength))
+    pointer += 46 + nameLength + extraLength + commentLength
+    if (name.endsWith('/')) continue
+
+    const localNameLength = view.getUint16(localOffset + 26, true)
+    const localExtraLength = view.getUint16(localOffset + 28, true)
+    const dataStart = localOffset + 30 + localNameLength + localExtraLength
+    const raw = bytes.subarray(dataStart, dataStart + compressedSize)
+    let content
+    if (method === 0) content = raw
+    else if (method === 8) content = await inflateRaw(raw)
+    else continue
+
+    const path = name.replace(/^\.\//, '')
+    const target = new URL(path, window.location.origin + BASE_URL).href
+    await cache.put(new Request(target), new Response(content))
+    if (path === 'index.html' || path.endsWith('/index.html')) foundIndex = true
+  }
+
+  if (!foundIndex) {
+    const fallback = await cache.match(appUrl('index.html'), { ignoreSearch: true })
+    if (!fallback) throw new Error('安装包缺少 index.html')
+  }
+  const index = await cache.match(appUrl('index.html'), { ignoreSearch: true })
+  if (index) {
+    await cache.put('index.html', index.clone())
+    await cache.put('./index.html', index.clone())
+  }
+  return cacheName
+}
+
+/** 通过 GitHub Release 安装包下载指定版本，生成可回退的本地快照 */
+export async function downloadReleaseSnapshot(release) {
+  if (!release?.asset?.url) {
+    return { ok: false, message: '该版本没有提供 ZIP 安装包，无法下载' }
+  }
+  try {
+    const response = await fetchWithMirror(release.asset.url)
+    const buffer = await response.arrayBuffer()
+    await writeZipToSnapshot(release.version, buffer)
+    return { ok: true, message: `已下载 ${release.version}，可点击「回退」应用` }
+  } catch (error) {
+    return { ok: false, message: error.message || '下载安装包失败' }
+  }
+}

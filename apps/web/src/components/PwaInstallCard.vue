@@ -195,7 +195,18 @@ const refreshStates = async () => {
   const isStandalone =
     window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true
 
-  if (isStandalone) {
+  // 桌面已安装 PWA 时，即使当前在浏览器标签页中也视为已安装
+  let hasInstalledApp = false
+  try {
+    if (typeof navigator.getInstalledRelatedApps === 'function') {
+      const apps = await navigator.getInstalledRelatedApps()
+      hasInstalledApp = Array.isArray(apps) && apps.length > 0
+    }
+  } catch {
+    hasInstalledApp = false
+  }
+
+  if (isStandalone || hasInstalledApp) {
     permissionStates.pwa.status = 'granted'
   } else if (window.deferredPwaPrompt) {
     permissionStates.pwa.status = 'pending'

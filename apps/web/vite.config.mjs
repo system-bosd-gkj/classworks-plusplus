@@ -250,7 +250,7 @@ export default defineConfig({
   define: {
     'process.env': {},
     __CW_VERSION__: JSON.stringify(
-      new Date().toISOString().replace(/[-:T]/g, '').slice(0, 12),
+      `202612-beta1-${new Date().toISOString().replace(/[-:T]/g, '').slice(4, 12)}`,
     ),
   },
   resolve: {

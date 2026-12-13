@@ -1,5 +1,6 @@
 <template>
   <v-card
+    :class="{ 'hitokoto-handwriting': handwriting }"
     class="hitokoto-card"
     elevation="2"
     border
@@ -37,6 +38,7 @@ import dataProvider from '@/utils/dataProvider'
 import axios from 'axios'
 import { Base64 } from 'js-base64'
 import ENGLISH_WORDS from '@/utils/englishWords'
+import LOCAL_SENTENCES from '@/utils/localSentences'
 
 // 全局敏感词列表，强制生效。
 const GLOBAL_SENSITIVE_WORDS_ENCODED = ['6IO4', '5Lmz', '6JCd6I6J', '5rer', '5aW4']
@@ -66,6 +68,7 @@ export default {
       timer: null,
       unwatch: null,
       fontSize: 28, // Will be updated in mounted()
+      handwriting: false,
     }
   },
   computed: {
@@ -141,6 +144,7 @@ export default {
       this.enabled = SettingsManager.getSetting('hitokoto.enabled')
       this.refreshInterval = SettingsManager.getSetting('hitokoto.refreshInterval')
       this.fontSize = SettingsManager.getSetting('font.size')
+      this.handwriting = SettingsManager.getSetting('hitokoto.handwriting') === true
     },
     async loadKvSettings() {
       try {
@@ -191,6 +195,19 @@ export default {
             this.author = entry.phonetic
             this.origin = [entry.pos, entry.meaning].filter(Boolean).join(' ')
             this.isWord = true
+            this.saveCachedSentence()
+            return
+          }
+        }
+
+        // 约 45% 概率使用本地诗句库，其余走在线接口，降低重复率并保证离线可用
+        if (Math.random() < 0.45) {
+          const entry = LOCAL_SENTENCES[Math.floor(Math.random() * LOCAL_SENTENCES.length)]
+          if (entry) {
+            this.sentence = entry.content
+            this.author = entry.author
+            this.origin = entry.origin
+            this.isWord = false
             this.saveCachedSentence()
             return
           }
@@ -296,6 +313,13 @@ export default {
   font-family:
     'Noto Serif SC', 'Source Han Serif SC', 'Source Han Serif', source-han-serif-sc, 'Songti SC',
     'SimSun', 'Hiragino Sans GB', system-ui, serif;
+}
+
+/* 手写体：英文 Inkfree，中文华文行楷（回退到楷体/行楷） */
+.hitokoto-handwriting .serif-font {
+  font-family:
+    'Ink Free', 'Inkfree', 'Segoe Print', 'STXingkai', '华文行楷', 'STKaiti', 'KaiTi', '楷体',
+    cursive;
 }
 
 /* 单词卡的音标 / 词性 / 释义与单词保持相同字号 */
