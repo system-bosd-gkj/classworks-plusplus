@@ -19,7 +19,7 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-pnpm
 
       - name: Lint (ESLint)
@@ -36,7 +36,7 @@ jobs:
       VITE_DEFAULT_KV_SERVER: https://kv-service.wuyuan.dev
       VITE_DEFAULT_AUTH_SERVER: https://kv.houlang.cloud
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-pnpm
 
       - name: Build web
@@ -53,7 +53,7 @@ jobs:
     name: Build dashboard
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-pnpm
 
       - name: Build dashboard
