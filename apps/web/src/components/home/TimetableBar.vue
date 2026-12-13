@@ -11,7 +11,9 @@
       <div
         v-if="showWeather"
         class="ci-weather"
-        :class="{ 'ci-weather-empty': !weatherLoaded }"
+        :class="{ 'ci-weather-empty': !weatherLoaded, 'ci-weather-clickable': true }"
+        title="点击查看天气详情"
+        @click.stop="showWeatherDialog = true"
       >
         <v-icon :icon="weatherLoaded ? weatherIcon : 'mdi-weather-cloudy'" size="26" />
         <span class="ci-temp">{{ weatherLoaded ? weatherTemp : '--°' }}</span>
@@ -58,6 +60,41 @@
       />
     </div>
   </v-card>
+
+  <v-dialog v-model="showWeatherDialog" max-width="380">
+    <v-card rounded="xl">
+      <v-card-title class="d-flex align-center">
+        <v-icon class="mr-2" color="primary"> mdi-weather-partly-cloudy </v-icon>
+        天气详情
+      </v-card-title>
+      <v-card-text>
+        <div class="d-flex align-center justify-space-between mb-3">
+          <div class="d-flex align-center">
+            <v-icon class="mr-2" :icon="weatherIcon" size="34" />
+            <span class="text-h4">{{ weatherTemp }}</span>
+          </div>
+          <div class="text-right">
+            <div class="text-subtitle-1">{{ weatherText }}</div>
+            <div class="text-caption text-medium-emphasis">
+              {{ weatherUpdatedText }}
+            </div>
+          </div>
+        </div>
+        <div class="text-caption text-medium-emphasis">
+          位置信息仅在首次使用时获取一次，之后刷新天气会复用已保存的位置；如需更换位置请点击“重新定位”。
+        </div>
+      </v-card-text>
+      <v-card-actions>
+        <v-btn prepend-icon="mdi-crosshairs-gps" variant="text" @click="relocateWeather">
+          重新定位
+        </v-btn>
+        <v-spacer />
+        <v-btn color="primary" prepend-icon="mdi-refresh" variant="text" @click="refreshWeather">
+          刷新天气
+        </v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
 </template>
 
 <script>
@@ -66,6 +103,7 @@ import { loadTimetable, getDaySlots, abbreviateLesson } from '@/utils/timetable'
 import { ensureTimeSync, getSyncedNow } from '@/utils/timeSync'
 
 const WEATHER_CACHE_KEY = 'classworks-weather-cache-v1'
+const WEATHER_COORDS_KEY = 'classworks-weather-coords-v1'
 
 const WEATHER_CODES = {
   0: ['晴天', 'mdi-weather-sunny'],
@@ -115,6 +153,8 @@ export default {
       weatherTemp: '--°C',
       weatherText: '天气',
       weatherIcon: 'mdi-weather-cloudy',
+      weatherUpdatedAt: 0,
+      showWeatherDialog: false,
       timer: null,
       weatherTimer: null,
       tick: 0,
@@ -182,6 +222,14 @@ export default {
       const pad = (n) => String(n).padStart(2, '0')
       return `${weekdays[this.now.getDay()]} ${pad(this.now.getMonth() + 1)}/${pad(this.now.getDate())}`
     },
+    weatherUpdatedText() {
+      if (!this.weatherUpdatedAt) return '尚未更新'
+      try {
+        return `更新于 ${new Date(this.weatherUpdatedAt).toLocaleTimeString('zh-CN')}`
+      } catch {
+        return ''
+      }
+    },
   },
   watch: {
     themeStyle() {
@@ -239,12 +287,34 @@ export default {
       const info = WEATHER_CODES[cache.code] || ['天气', 'mdi-weather-cloudy']
       this.weatherText = info[0]
       this.weatherIcon = info[1]
+      this.weatherUpdatedAt = cache.time || 0
     },
-    async loadWeather() {
+    readCoords() {
+      try {
+        const raw = localStorage.getItem(WEATHER_COORDS_KEY)
+        const data = raw ? JSON.parse(raw) : null
+        if (Number.isFinite(data?.latitude) && Number.isFinite(data?.longitude)) return data
+      } catch {
+        /* ignore */
+      }
+      return null
+    },
+    writeCoords(coords) {
+      try {
+        if (!coords) return
+        localStorage.setItem(
+          WEATHER_COORDS_KEY,
+          JSON.stringify({ latitude: coords.latitude, longitude: coords.longitude, time: Date.now() }),
+        )
+      } catch {
+        /* ignore */
+      }
+    },
+    async loadWeather(forceRelocate = false) {
       const cached = this.readWeatherCache()
       if (cached) this.applyWeather(cached)
 
-      const coords = await this.getPosition()
+      const coords = await this.getPosition(forceRelocate)
       if (!coords) return
       try {
         const url =
@@ -265,13 +335,30 @@ export default {
         /* 离线时保留缓存 */
       }
     },
-    getPosition() {
+    async refreshWeather() {
+      await this.loadWeather(false)
+      this.showWeatherDialog = false
+    },
+    async relocateWeather() {
+      await this.loadWeather(true)
+      this.showWeatherDialog = false
+    },
+    getPosition(force = false) {
+      // 位置信息只在首次使用时获取，之后复用本地缓存，避免反复弹权限
+      if (!force) {
+        const cached = this.readCoords()
+        if (cached) return Promise.resolve(cached)
+      }
       return new Promise((resolve) => {
         if (!navigator.geolocation) return resolve(null)
         navigator.geolocation.getCurrentPosition(
-          (position) => resolve(position.coords),
-          () => resolve(null),
-          { timeout: 8000, maximumAge: 30 * 60 * 1000 },
+          (position) => {
+            const coords = position.coords
+            this.writeCoords(coords)
+            resolve(coords)
+          },
+          () => resolve(force ? null : this.readCoords()),
+          { timeout: 8000, maximumAge: Infinity },
         )
       })
     },
@@ -321,6 +408,17 @@ export default {
   opacity: 0.55;
 }
 
+.ci-weather-clickable {
+  cursor: pointer;
+  border-radius: 12px;
+  padding: 4px 8px;
+  transition: background 0.2s ease;
+}
+
+.ci-weather-clickable:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
 .ci-clock-block {
   flex: none;
   margin-inline-start: 10px;
@@ -348,6 +446,7 @@ export default {
   min-width: 0;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   overflow-x: auto;
   overflow-y: hidden;

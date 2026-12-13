@@ -16,15 +16,21 @@ const CACHE_PREFIX = '_cache:'
 // 数据库信息
 const DB_NAME = 'ClassworksDB'
 
-// 默认 TTL: 7 天
-const DEFAULT_TTL = 7 * 24 * 60 * 60 * 1000
+// 默认 TTL 天数（可在设置中修改）
+const DEFAULT_RETENTION_DAYS = 10
+
+function getRetentionMs() {
+  const days = Number(getSetting('storage.retentionDays'))
+  const safeDays = Number.isFinite(days) && days > 0 ? days : DEFAULT_RETENTION_DAYS
+  return safeDays * 24 * 60 * 60 * 1000
+}
 
 /**
  * TTL 配置 — 按 key 模式匹配
  * 顺序匹配，第一个命中的生效
  * 通配符 * 匹配任意字符
  */
-const TTL_CONFIG = [{ pattern: '*', ttl: DEFAULT_TTL }]
+const TTL_CONFIG = [{ pattern: '*', ttl: 0 }]
 
 // --- 内部辅助 ---
 
@@ -84,12 +90,13 @@ function isNewFormatEntry(entry) {
  * @returns {number} TTL 毫秒数
  */
 export function getTTLForKey(key) {
+  const retention = getRetentionMs()
   for (const { pattern, ttl } of TTL_CONFIG) {
     if (globMatch(pattern, key)) {
-      return ttl
+      return ttl > 0 ? ttl : retention
     }
   }
-  return DEFAULT_TTL
+  return retention
 }
 
 /**
@@ -226,7 +233,9 @@ export async function isCacheFresh(key) {
  * @returns {Promise<number>} 删除的条目数
  */
 export async function cleanupExpiredEntries() {
+  if (getSetting('storage.autoCleanEnabled') === false) return 0
   let cleaned = 0
+  const retentionMs = getRetentionMs()
   try {
     const db = await getDB()
     const tx = db.transaction('kv', 'readwrite')
@@ -248,7 +257,7 @@ export async function cleanupExpiredEntries() {
 
       if (isNewFormatEntry(entry)) {
         const age = Date.now() - entry.cacheTimestamp
-        if (age > entry.cacheTTL) {
+        if (age > retentionMs) {
           await store.delete(storeKey)
           cleaned++
         }
@@ -260,6 +269,40 @@ export async function cleanupExpiredEntries() {
     console.warn('cacheManager.cleanupExpiredEntries 失败:', error)
   }
   return cleaned
+}
+
+/**
+ * 统计作业缓存条目数与占用体积
+ */
+export async function getCacheStats() {
+  const result = { count: 0, bytes: 0 }
+  try {
+    const db = await getDB()
+    const allKeys = await db.getAllKeys('kv')
+    for (const storeKey of allKeys) {
+      if (!String(storeKey).startsWith(CACHE_PREFIX)) continue
+      const raw = await db.get('kv', storeKey)
+      if (raw == null) continue
+      result.count++
+      result.bytes += typeof raw === 'string' ? raw.length * 2 : JSON.stringify(raw).length * 2
+    }
+  } catch (error) {
+    console.warn('cacheManager.getCacheStats 失败:', error)
+  }
+  return result
+}
+
+/**
+ * 超过体积上限时清空全部作业缓存
+ * @returns {Promise<{cleaned:number, bytes:number}>}
+ */
+export async function cleanupBySize() {
+  if (getSetting('storage.autoCleanEnabled') === false) return { cleaned: 0, bytes: 0 }
+  const maxMB = Number(getSetting('storage.maxCacheMB')) || 50
+  const stats = await getCacheStats()
+  if (stats.bytes <= maxMB * 1024 * 1024) return { cleaned: 0, bytes: stats.bytes }
+  const cleaned = await clearAllCacheEntries()
+  return { cleaned, bytes: stats.bytes }
 }
 
 /**

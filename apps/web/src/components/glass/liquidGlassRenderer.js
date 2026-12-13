@@ -118,6 +118,8 @@ export function createLiquidGlassRenderer(canvas) {
   const uEdgeMapStartPx = gl.getUniformLocation(composeProgram, 'u_edgeMapStartPx')
   const uEdgeMapMaxPx = gl.getUniformLocation(composeProgram, 'u_edgeMapMaxPx')
   const uBorderRadiusPx = gl.getUniformLocation(composeProgram, 'u_borderRadiusPx')
+  const uPress = gl.getUniformLocation(composeProgram, 'u_press')
+  const uVelocity = gl.getUniformLocation(composeProgram, 'u_velocity')
 
   if (!uBlurTex || !uComposeCanvasSize || !uEdgeMapStartPx || !uEdgeMapMaxPx || !uBorderRadiusPx) {
     throw new Error('Failed to locate compose uniforms')
@@ -309,6 +311,8 @@ export function createLiquidGlassRenderer(canvas) {
     gl.uniform1f(uEdgeMapStartPx, edgeMapStartPx * params.dpr)
     gl.uniform1f(uEdgeMapMaxPx, edgeMapMaxPx * params.dpr)
     gl.uniform1f(uBorderRadiusPx, Math.max(0, borderRadiusPx) * params.dpr)
+    gl.uniform1f(uPress, Math.max(0, Math.min(1, params.press ?? 0)))
+    gl.uniform2f(uVelocity, params.velocity?.x ?? 0, params.velocity?.y ?? 0)
     gl.drawArrays(gl.TRIANGLES, 0, 6)
   }
 

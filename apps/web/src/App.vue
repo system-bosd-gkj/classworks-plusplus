@@ -42,6 +42,9 @@
         <v-btn variant="text" @click="perfSnackbar = false"> 知道了 </v-btn>
       </template>
     </v-snackbar>
+    <v-snackbar v-model="accentSnackbar" :timeout="3000" color="primary" location="bottom">
+      {{ accentMessage }}
+    </v-snackbar>
   </v-app>
 </template>
 
@@ -92,6 +95,75 @@ let perfBadSeconds = 0
 function applyThemeMode() {
   // 液态玻璃壁纸为深色，为保证文字可读性强制使用暗色主题；切回经典时恢复用户设置
   theme.global.name.value = isLiquid.value ? 'dark' : getSetting('theme.mode')
+}
+
+// ---- 强调色 ----
+const accentSnackbar = ref(false)
+const accentMessage = ref('')
+
+function isValidHex(color) {
+  return typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)
+}
+
+function applyAccentColor(color) {
+  if (!isValidHex(color)) return
+  const themes = theme.themes.value
+  for (const name of ['light', 'dark']) {
+    if (themes[name]?.colors) themes[name].colors.primary = color
+  }
+}
+
+function sampleColorFromImage(src) {
+  return new Promise((resolve) => {
+    if (!src) return resolve('')
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    img.onload = () => {
+      try {
+        const size = 24
+        const canvas = document.createElement('canvas')
+        canvas.width = size
+        canvas.height = size
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })
+        ctx.drawImage(img, 0, 0, size, size)
+        const data = ctx.getImageData(0, 0, size, size).data
+        let r = 0
+        let g = 0
+        let b = 0
+        let count = 0
+        for (let i = 0; i < data.length; i += 4) {
+          const max = Math.max(data[i], data[i + 1], data[i + 2])
+          const min = Math.min(data[i], data[i + 1], data[i + 2])
+          const saturation = max === 0 ? 0 : (max - min) / max
+          const luminance = (max + min) / 510
+          if (saturation > 0.18 && luminance > 0.15 && luminance < 0.85) {
+            r += data[i]
+            g += data[i + 1]
+            b += data[i + 2]
+            count++
+          }
+        }
+        if (!count) return resolve('')
+        const toHex = (value) => Math.round(value / count).toString(16).padStart(2, '0')
+        resolve(`#${toHex(r)}${toHex(g)}${toHex(b)}`)
+      } catch {
+        resolve('')
+      }
+    }
+    img.onerror = () => resolve('')
+    img.src = src
+  })
+}
+
+async function pickAccentFromBackground() {
+  const custom = getSetting('background.imageData') || getSetting('background.url') || ''
+  const src = isLiquid.value ? bgLoadedSrc.value || custom || BING_DAILY_WALLPAPER : bgLoadedSrc.value || custom
+  const color = await sampleColorFromImage(src)
+  const finalColor = color || '#4f46e5'
+  setSetting('theme.accentColor', finalColor)
+  applyAccentColor(finalColor)
+  accentMessage.value = color ? `已从背景取色：${finalColor}` : '未能读取背景颜色，已使用默认强调色'
+  accentSnackbar.value = true
 }
 
 function startPerfMonitor() {
@@ -336,6 +408,8 @@ onMounted(() => {
   // 应用保存的主题设置
   themeStyle.value = resolveTheme(getSetting('theme.style') || 'classic')
   syncThemeEffects()
+  applyAccentColor(getSetting('theme.accentColor'))
+  window.addEventListener('classworks-pick-accent', pickAccentFromBackground)
 
   // 记录 PWA 版本并尝试保存本地快照（失败不影响使用）
   recordCurrentVersion().catch(() => {})
@@ -351,6 +425,9 @@ onMounted(() => {
     if (!changedKey || changedKey === 'theme.mode' || changedKey === 'theme.style') {
       themeStyle.value = resolveTheme(getSetting('theme.style') || 'classic')
       applyThemeMode()
+    }
+    if (!changedKey || changedKey === 'theme.accentColor') {
+      applyAccentColor(getSetting('theme.accentColor'))
     }
     if (!changedKey || changedKey === 'performance.energySaving') {
       isEnergySaving.value = getSetting('performance.energySaving') === true
@@ -379,6 +456,7 @@ onUnmounted(() => {
   window.removeEventListener('appinstalled', onAppInstalled)
   window.removeEventListener('focus', refreshBackgroundIfNeeded)
   window.removeEventListener('online', refreshBackgroundIfNeeded)
+  window.removeEventListener('classworks-pick-accent', pickAccentFromBackground)
   document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
@@ -492,6 +570,17 @@ body:not(.theme-liquid) .v-theme--dark .v-card {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+
+/* 经典主题的作业卡片：保留约 72% 不透明度的毛玻璃，可透出壁纸但仍保证可读性 */
+body:not(.theme-liquid) .glass-card {
+  background: rgba(var(--v-theme-surface), 0.72) !important;
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+body:not(.theme-liquid) .v-theme--dark .glass-card {
+  background: rgba(var(--v-theme-surface), 0.68) !important;
 }
 
 /* 作业卡片内部的列表/标题/正文保持透明，避免与卡片底色出现色差 */

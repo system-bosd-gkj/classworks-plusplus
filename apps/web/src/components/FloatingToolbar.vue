@@ -62,7 +62,7 @@
               variant="text"
               @click="$emit('toggle-compact')"
             />
-            <v-menu location="bottom">
+            <v-menu :close-on-content-click="false" :location="menuLocation">
               <template #activator="{ props }">
                 <v-btn
                   v-ripple
@@ -96,9 +96,44 @@
                   <v-list-item-title>Liquid Glass 液态玻璃</v-list-item-title>
                   <v-list-item-subtitle>macOS 26 风格毛玻璃</v-list-item-subtitle>
                 </v-list-item>
+                <v-divider class="my-1" />
+                <v-list-item @click="$emit('toggle-performance-monitor')">
+                  <template #prepend>
+                    <v-icon> mdi-speedometer </v-icon>
+                  </template>
+                  <v-list-item-title>性能监测</v-list-item-title>
+                  <v-list-item-subtitle>帧率 / 内存 / 长任务</v-list-item-subtitle>
+                </v-list-item>
+                <v-divider class="my-1" />
+                <div class="px-3 py-2">
+                  <div class="text-caption mb-2">强调色</div>
+                  <div class="d-flex flex-wrap align-center" style="gap: 6px">
+                    <button
+                      v-for="color in accentPresets"
+                      :key="color"
+                      class="accent-dot"
+                      :style="{ background: color }"
+                      :title="color"
+                      type="button"
+                      @click.stop="setAccent(color)"
+                    />
+                    <label class="accent-custom" title="自定义颜色">
+                      <input v-model="accentColor" type="color" @change="setAccent(accentColor)" />
+                    </label>
+                    <v-btn
+                      density="comfortable"
+                      prepend-icon="mdi-eyedropper"
+                      size="small"
+                      variant="text"
+                      @click.stop="pickAccent"
+                    >
+                      从壁纸取色
+                    </v-btn>
+                  </div>
+                </div>
               </v-list>
             </v-menu>
-            <v-menu :close-on-content-click="false" location="bottom">
+            <v-menu :close-on-content-click="false" :location="menuLocation">
               <template #activator="{ props }">
                 <v-btn
                   v-ripple
@@ -171,6 +206,7 @@
 
 <script>
 import GlassPanel from '@/components/glass/GlassPanel.vue'
+import { getSetting, setSetting } from '@/utils/settings'
 
 const POS_KEY = 'classworks-floating-toolbar-pos-v2'
 
@@ -216,6 +252,7 @@ export default {
     'refresh',
     'next-day',
     'copy-to-today',
+    'toggle-performance-monitor',
   ],
   data() {
     return {
@@ -227,6 +264,9 @@ export default {
       dragStart: { x: 0, y: 0 },
       origin: { x: 0, y: 0 },
       size: { width: 0, height: 0 },
+      resizeObserver: null,
+      accentColor: getSetting('theme.accentColor') || '#1976d2',
+      accentPresets: ['#1976d2', '#7c4dff', '#00a86b', '#ff7043', '#e91e63', '#00acc1'],
     }
   },
   computed: {
@@ -239,31 +279,89 @@ export default {
         transform: 'none',
       }
     },
+    effectiveSize() {
+      if (this.collapsed) return { width: 40, height: 40 }
+      return this.size
+    },
+    // 浮窗靠近右侧时，菜单改为右对齐展开，避免超出屏幕
+    menuLocation() {
+      if (this.pos.x == null) return 'bottom'
+      const width = this.effectiveSize.width || 300
+      return this.pos.x + width / 2 > window.innerWidth / 2 ? 'bottom end' : 'bottom start'
+    },
+  },
+  watch: {
+    collapsed() {
+      this.$nextTick(() => {
+        this.measure()
+        if (this.pos.x != null) {
+          this.pos = this.clampPosition(this.pos.x, this.pos.y)
+          this.savePosition()
+        }
+      })
+    },
   },
   mounted() {
     this.restorePosition()
-    this.$nextTick(this.measure)
+    this.$nextTick(() => {
+      this.measure()
+      this.observeSize()
+    })
     window.addEventListener('resize', this.onResize)
   },
   beforeUnmount() {
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('pointermove', this.onDragMove)
     window.removeEventListener('pointerup', this.endDrag)
+    if (this.resizeObserver) {
+      this.resizeObserver.disconnect()
+      this.resizeObserver = null
+    }
   },
   methods: {
     handleDateSelect(newDate) {
       this.$emit('date-select', newDate)
     },
+    setAccent(color) {
+      if (!/^#[0-9a-fA-F]{6}$/.test(color)) return
+      this.accentColor = color
+      setSetting('theme.accentColor', color)
+    },
+    pickAccent() {
+      window.dispatchEvent(new CustomEvent('classworks-pick-accent'))
+      setTimeout(() => {
+        this.accentColor = getSetting('theme.accentColor') || this.accentColor
+      }, 400)
+    },
+    observeSize() {
+      if (typeof ResizeObserver === 'undefined') return
+      const el = this.$el?.querySelector('.floating-toolbar')
+      if (!el || this.resizeObserver) return
+      this.resizeObserver = new ResizeObserver(() => {
+        this.measure()
+        if (this.pos.x != null) {
+          this.pos = this.clampPosition(this.pos.x, this.pos.y)
+          this.savePosition()
+        }
+      })
+      this.resizeObserver.observe(el)
+    },
     measure() {
+      if (this.collapsed) {
+        this.size = { width: 40, height: 40 }
+        return
+      }
       const el = this.$el?.querySelector('.floating-toolbar')
       if (!el) return
       const rect = el.getBoundingClientRect()
-      this.size = { width: rect.width, height: rect.height }
+      if (rect.width > 0 && rect.height > 0) {
+        this.size = { width: rect.width, height: rect.height }
+      }
       if (this.pos.x == null || this.pos.y == null) this.resetPosition()
     },
     defaultPosition() {
-      const width = this.size.width || 300
-      const height = this.size.height || 48
+      const width = this.effectiveSize.width || 300
+      const height = this.effectiveSize.height || 48
       return {
         x: Math.max(8, Math.round((window.innerWidth - width) / 2)),
         // 默认停在页面底部，保持原来工具栏的位置
@@ -275,12 +373,18 @@ export default {
       this.savePosition()
     },
     clampPosition(x, y) {
-      const width = this.size.width || 300
-      const height = this.size.height || 48
-      return {
-        x: Math.min(Math.max(0, x), Math.max(0, window.innerWidth - width)),
-        y: Math.min(Math.max(0, y), Math.max(0, window.innerHeight - height)),
-      }
+      const width = this.effectiveSize.width || 300
+      const height = this.effectiveSize.height || 48
+      const maxX = Math.max(0, window.innerWidth - width)
+      const maxY = Math.max(0, window.innerHeight - height)
+      let nextX = Math.min(Math.max(0, x), maxX)
+      let nextY = Math.min(Math.max(0, y), maxY)
+      // 贴近边缘时吸附，保证可以完全停靠在最右侧 / 最底部
+      if (maxX - nextX <= 10) nextX = maxX
+      if (nextX <= 10) nextX = 0
+      if (maxY - nextY <= 10) nextY = maxY
+      if (nextY <= 10) nextY = 0
+      return { x: nextX, y: nextY }
     },
     restorePosition() {
       try {
@@ -419,6 +523,35 @@ export default {
 
 .toolbar-btn:active {
   transform: scale(0.95);
+}
+
+.accent-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+  padding: 0;
+}
+
+.accent-custom {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  cursor: pointer;
+}
+
+.accent-custom input {
+  width: 150%;
+  height: 150%;
+  margin: -25%;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
 }
 
 .toolbar-restore {

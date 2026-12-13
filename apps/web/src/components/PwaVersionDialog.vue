@@ -14,6 +14,7 @@
         <v-alert class="mb-3" color="info" density="compact" variant="tonal">
           更新会下载最新版本并重启应用；回退会使用本机保存的版本快照，离线也可回到旧版本。
           每个版本需要在本机运行过一次并完成缓存后才会生成快照，从未运行过的旧版本无法回退。
+          LTS 快照会自动创建并永久保留，不会被缓存清理删除。
         </v-alert>
 
         <div class="d-flex flex-wrap gap-2 mb-3">
@@ -27,6 +28,15 @@
             检查并更新
           </v-btn>
           <v-btn prepend-icon="mdi-history" variant="tonal" @click="refresh"> 刷新版本列表 </v-btn>
+          <v-btn
+            v-if="ltsVersion"
+            color="warning"
+            prepend-icon="mdi-shield-check"
+            variant="tonal"
+            @click="handleLtsRollback"
+          >
+            回退到 LTS
+          </v-btn>
           <v-btn
             :loading="snapshotting"
             prepend-icon="mdi-content-save"
@@ -55,7 +65,15 @@
               <v-chip v-if="isCurrent(entry)" color="success" size="x-small" variant="tonal">
                 当前
               </v-chip>
-              <v-chip v-else-if="entry.archived" color="grey" size="x-small" variant="tonal">
+              <v-chip
+                v-if="entry.version === ltsVersion"
+                color="warning"
+                size="x-small"
+                variant="tonal"
+              >
+                LTS
+              </v-chip>
+              <v-chip v-if="entry.archived" color="grey" size="x-small" variant="tonal">
                 归档
               </v-chip>
               <v-chip v-else-if="snapshots[entry.version]" color="info" size="x-small" variant="tonal">
@@ -109,6 +127,7 @@ import {
   rollbackTo,
   restoreLatest,
   isPwaStandalone,
+  getLtsVersion,
 } from '@/utils/pwaVersions'
 
 export default {
@@ -124,6 +143,7 @@ export default {
     return {
       history: [],
       snapshots: {},
+      ltsVersion: getLtsVersion(),
       appVersion: APP_VERSION,
       standalone: isPwaStandalone(),
       updating: false,
@@ -172,6 +192,7 @@ export default {
         map[entry.version] = await hasSnapshot(entry.version)
       }
       this.snapshots = map
+      this.ltsVersion = getLtsVersion()
     },
     async handleUpdate() {
       this.updating = true
@@ -181,6 +202,11 @@ export default {
     },
     async handleRollback(entry) {
       const result = await rollbackTo(entry.version)
+      this.notify(result.message, result.ok ? 'warning' : 'error')
+    },
+    async handleLtsRollback() {
+      if (!this.ltsVersion) return
+      const result = await rollbackTo(this.ltsVersion)
       this.notify(result.message, result.ok ? 'warning' : 'error')
     },
     async handleSnapshot() {

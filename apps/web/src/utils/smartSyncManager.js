@@ -11,7 +11,7 @@
 
 import { kvLocalProvider } from './providers/kvLocalProvider'
 import { kvServerProvider } from './providers/kvServerProvider'
-import { cleanupExpiredEntries, getCacheEntry, setCacheEntry } from './cacheManager'
+import { cleanupBySize, cleanupExpiredEntries, getCacheEntry, setCacheEntry } from './cacheManager'
 import { createEmptyMeta } from './crdtEngine'
 import { getSetting } from './settings'
 
@@ -127,8 +127,8 @@ export function initSmartSync() {
   _onlineHandler = () => flushAll()
   window.addEventListener('online', _onlineHandler)
 
-  // 启动时清理过期缓存
-  cleanupExpiredEntries()
+  // 启动时清理过期缓存，并在超过体积上限时清空作业缓存
+  cleanupExpiredEntries().then(() => cleanupBySize())
 
   // 启动时尝试刷新队列
   if (navigator.onLine) {

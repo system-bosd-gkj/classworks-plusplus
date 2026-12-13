@@ -54,6 +54,15 @@ export default {
     return {
       fallback: false,
       visible: true,
+      press: 0,
+      pressTarget: 0,
+      pressVelocity: 0,
+      pointerVelocity: { x: 0, y: 0 },
+      pointerActive: false,
+      pointerX: 0,
+      pointerY: 0,
+      springRaf: null,
+      springLast: 0,
     }
   },
   mounted() {
@@ -102,6 +111,15 @@ export default {
 
       window.addEventListener('scroll', this.handleViewportChange, true)
       window.addEventListener('resize', this.handleViewportChange)
+
+      this.onPointerDown = this.handlePointerDown
+      this.onPointerMove = this.handlePointerMove
+      this.onPointerUp = this.handlePointerUp
+      this.$refs.root.addEventListener('pointerdown', this.onPointerDown, { passive: true })
+      window.addEventListener('pointermove', this.onPointerMove, { passive: true })
+      window.addEventListener('pointerup', this.onPointerUp, { passive: true })
+      window.addEventListener('pointercancel', this.onPointerUp, { passive: true })
+
       this.requestRender()
     },
 
@@ -109,6 +127,18 @@ export default {
       if (this.raf) {
         cancelAnimationFrame(this.raf)
         this.raf = null
+      }
+      if (this.springRaf) {
+        cancelAnimationFrame(this.springRaf)
+        this.springRaf = null
+      }
+      if (this.$refs.root && this.onPointerDown) {
+        this.$refs.root.removeEventListener('pointerdown', this.onPointerDown)
+      }
+      if (this.onPointerMove) window.removeEventListener('pointermove', this.onPointerMove)
+      if (this.onPointerUp) {
+        window.removeEventListener('pointerup', this.onPointerUp)
+        window.removeEventListener('pointercancel', this.onPointerUp)
       }
       if (this.unsubscribeImage) this.unsubscribeImage()
       if (this.ro) this.ro.disconnect()
@@ -126,6 +156,77 @@ export default {
 
     handleViewportChange() {
       this.requestRender()
+    },
+
+    handlePointerDown(event) {
+      this.pointerActive = true
+      this.pointerX = event.clientX
+      this.pointerY = event.clientY
+      this.pressTarget = 1
+      this.startSpring()
+    },
+
+    handlePointerMove(event) {
+      if (!this.pointerActive) return
+      const dx = event.clientX - this.pointerX
+      const dy = event.clientY - this.pointerY
+      this.pointerX = event.clientX
+      this.pointerY = event.clientY
+      this.pointerVelocity.x = dx * 0.06
+      this.pointerVelocity.y = dy * 0.06
+      this.startSpring()
+    },
+
+    handlePointerUp() {
+      if (!this.pointerActive && this.pressTarget === 0) return
+      this.pointerActive = false
+      this.pressTarget = 0
+      this.startSpring()
+    },
+
+    startSpring() {
+      if (this.springRaf || this.fallback) return
+      this.springLast = performance.now()
+      this.springRaf = requestAnimationFrame(this.stepSpring)
+    },
+
+    stepSpring(now) {
+      this.springRaf = null
+      const dt = Math.min(0.032, Math.max(0.001, (now - this.springLast) / 1000))
+      this.springLast = now
+
+      const stiffness = 180
+      const damping = 22
+      const accel =
+        stiffness * (this.pressTarget - this.press) - damping * this.pressVelocity
+      this.pressVelocity += accel * dt
+      this.press += this.pressVelocity * dt
+      if (this.press < 0) {
+        this.press = 0
+        this.pressVelocity = 0
+      }
+
+      const decay = Math.exp(-7 * dt)
+      this.pointerVelocity.x *= decay
+      this.pointerVelocity.y *= decay
+
+      this.requestRender()
+
+      const settled =
+        Math.abs(this.pressTarget - this.press) < 0.002 &&
+        Math.abs(this.pressVelocity) < 0.02 &&
+        Math.abs(this.pointerVelocity.x) < 0.02 &&
+        Math.abs(this.pointerVelocity.y) < 0.02
+
+      if (!settled) {
+        this.springRaf = requestAnimationFrame(this.stepSpring)
+      } else {
+        this.press = this.pressTarget
+        this.pressVelocity = 0
+        this.pointerVelocity.x = 0
+        this.pointerVelocity.y = 0
+        this.requestRender()
+      }
     },
 
     requestRender() {
@@ -165,6 +266,8 @@ export default {
         edgeMapStartPx,
         edgeMapMaxPx: this.edgeMapMaxPx,
         borderRadiusPx,
+        press: this.press,
+        velocity: this.pointerVelocity,
       })
     },
   },

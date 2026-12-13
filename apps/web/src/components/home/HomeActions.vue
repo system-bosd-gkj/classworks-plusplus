@@ -97,6 +97,17 @@
     </v-btn>
 
     <v-btn
+      v-if="showUnfinishedStatsButton"
+      class="ml-2"
+      color="orange-darken-2"
+      prepend-icon="mdi-clipboard-alert-outline"
+      size="large"
+      @click="$emit('open-unfinished-stats')"
+    >
+      未完成统计
+    </v-btn>
+
+    <v-btn
       class="ml-2"
       color="blue-grey"
       prepend-icon="mdi-update"
@@ -153,6 +164,7 @@ export default {
     showUafTransferButton: Boolean,
     uafTransferLoading: Boolean,
     showChangeLessonButton: Boolean,
+    showUnfinishedStatsButton: Boolean,
   },
   emits: [
     'upload',
@@ -165,6 +177,7 @@ export default {
     'open-uaf-import',
     'open-change-lessons',
     'open-pwa',
+    'open-unfinished-stats',
   ],
 }
 </script>

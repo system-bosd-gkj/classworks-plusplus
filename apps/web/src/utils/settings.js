@@ -90,10 +90,27 @@ const settingsDefinitions = {
     description: '是否在页面加载时自动请求持久性存储',
     icon: 'mdi-database-sync',
   },
+  'storage.autoCleanEnabled': {
+    type: 'boolean',
+    default: true,
+    description: '是否自动清理过期作业缓存',
+    icon: 'mdi-broom',
+  },
+  'storage.retentionDays': {
+    type: 'number',
+    default: 10,
+    description: '作业缓存保留天数，超过后自动清理',
+    icon: 'mdi-calendar-clock',
+  },
+  'storage.maxCacheMB': {
+    type: 'number',
+    default: 50,
+    description: '作业缓存体积上限（MB），超过时清理全部作业缓存',
+    icon: 'mdi-database-alert',
+  },
 
   // 显示设置
-  'display.emptySubjectDisplay': {
-    type: 'string',
+  'display.emptySubjectDisplay': {    type: 'string',
     default: 'card', // 修改默认值为 'button'
     validate: (value) => ['card', 'button'].includes(value),
     description: '空科目的显示方式',
@@ -509,6 +526,12 @@ const settingsDefinitions = {
     default: false,
     description: '锁定 Liquid Glass 主题（禁用性能熔断）',
     icon: 'mdi-lock',
+  },
+  'theme.accentColor': {
+    type: 'string',
+    default: '',
+    description: '强调色（主题色），留空使用默认配色',
+    icon: 'mdi-format-color-fill',
   },
 
   // 背景设置

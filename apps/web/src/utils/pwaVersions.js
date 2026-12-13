@@ -5,6 +5,7 @@
 
 const HISTORY_KEY = 'classworks-pwa-history-v1'
 const ROLLBACK_KEY = 'classworks-rollback-version'
+const LTS_KEY = 'classworks-lts-version'
 const MAX_VERSIONS = 5
 const MIN_SNAPSHOT_KEYS = 3
 
@@ -89,6 +90,25 @@ export function isRollbackMode() {
   }
 }
 
+/** 当前 LTS 版本号（没有则为空） */
+export function getLtsVersion() {
+  try {
+    return localStorage.getItem(LTS_KEY) || ''
+  } catch {
+    return ''
+  }
+}
+
+/** 将某个版本标记为 LTS；LTS 快照不会被自动清理 */
+export function setLtsVersion(version = APP_VERSION) {
+  try {
+    localStorage.setItem(LTS_KEY, version)
+    return version
+  } catch {
+    return ''
+  }
+}
+
 export function getRollbackVersion() {
   try {
     return localStorage.getItem(ROLLBACK_KEY) || ''
@@ -112,9 +132,16 @@ export async function recordCurrentVersion() {
     writeHistory(list)
     // 清理超出上限的快照
     const keep = new Set(list.slice(0, MAX_VERSIONS).map((item) => item.version))
+    // LTS 快照永久保留，不参与数量清理
+    const lts = getLtsVersion()
+    if (lts) keep.add(lts)
     await cleanupSnapshots(keep)
   }
   await snapshotWithRetry()
+  // 静默创建 LTS：首次运行时把当前版本标记为 LTS，并保留其快照
+  if (!getLtsVersion() && (await hasSnapshot(APP_VERSION))) {
+    setLtsVersion(APP_VERSION)
+  }
   return getVersionHistory()
 }
 

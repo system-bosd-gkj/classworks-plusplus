@@ -178,6 +178,7 @@
         :show-uaf-transfer-button="showUafTransferButton"
         :uaf-transfer-loading="loading.exportUaf"
         :show-change-lesson-button="timetableEnabled"
+        :show-unfinished-stats-button="true"
         @upload="manualUpload"
         @show-sync-message="showSyncMessage"
         @open-random-picker="openRandomPicker"
@@ -188,6 +189,13 @@
         @open-uaf-import="openUafTransfer('import')"
         @open-change-lessons="changeLessonDialog = true"
         @open-pwa="pwaDialog = true"
+        @open-unfinished-stats="state.showUnfinishedStats = true"
+      />
+
+      <unfinished-stats-bar
+        v-model="state.showUnfinishedStats"
+        :date-string="state.dateString"
+        :students="state.studentList"
       />
 
       <uaf-transfer-dialog
@@ -297,7 +305,10 @@
     @prev-day="navigateDay(-1)"
     @next-day="navigateDay(1)"
     @copy-to-today="copyHomeworkToToday"
+    @toggle-performance-monitor="state.performanceMonitorOpen = !state.performanceMonitorOpen"
   />
+
+  <performance-monitor v-model="state.performanceMonitorOpen" />
 
   <!-- 添加ICP备案悬浮组件 -->
   <FloatingICP />
@@ -471,6 +482,7 @@ import AsyncLoadingPlaceholder from '@/components/common/AsyncLoadingPlaceholder
 // ===== 首屏核心组件（同步加载）=====
 import HomeworkGrid from '@/components/home/HomeworkGrid.vue'
 import HomeActions from '@/components/home/HomeActions.vue'
+import UnfinishedStatsBar from '@/components/home/UnfinishedStatsBar.vue'
 import FloatingICP from '@/components/FloatingICP.vue'
 import HitokotoCard from '@/components/HitokotoCard.vue'
 import HomeSkeleton from '@/components/common/HomeSkeleton.vue'
@@ -511,6 +523,10 @@ const ChangeLessonDialog = defineAsyncComponent({
 })
 const PwaVersionDialog = defineAsyncComponent({
   loader: () => import('@/components/PwaVersionDialog.vue'),
+  delay: 0,
+})
+const PerformanceMonitor = defineAsyncComponent({
+  loader: () => import('@/components/PerformanceMonitor.vue'),
   delay: 0,
 })
 const InitServiceChooser = defineAsyncComponent({
@@ -590,6 +606,7 @@ export default {
     AttendanceManagementDialog,
     HomeworkGrid,
     HomeActions,
+    UnfinishedStatsBar,
     PwaInstallCard,
     ExamScheduleCard,
     ExamConfigEditor,
@@ -598,6 +615,7 @@ export default {
     TimetableBar,
     ChangeLessonDialog,
     PwaVersionDialog,
+    PerformanceMonitor,
   },
   setup() {
     const { mobile } = useDisplay()
@@ -671,6 +689,8 @@ export default {
         },
         isFullscreen: false,
         compactMode: getSetting('layout.compact') || false,
+        performanceMonitorOpen: false,
+        showUnfinishedStats: false,
         lastAccountIdentity: '',
       },
       loading: {
