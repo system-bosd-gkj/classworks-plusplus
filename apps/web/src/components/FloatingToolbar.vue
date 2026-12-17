@@ -81,6 +81,28 @@
                   <v-list-item-subtitle>macOS 26 风格毛玻璃</v-list-item-subtitle>
                 </v-list-item>
                 <v-divider class="my-1" />
+                <div class="px-4 py-2">
+                  <div class="text-caption mb-2">深浅色</div>
+                  <v-btn-toggle
+                    :model-value="themeMode"
+                    color="primary"
+                    density="comfortable"
+                    divided
+                    mandatory
+                    variant="outlined"
+                    @update:model-value="setThemeMode"
+                  >
+                    <v-btn value="dark" size="small">
+                      <v-icon start icon="mdi-moon-waning-crescent" />
+                      深色
+                    </v-btn>
+                    <v-btn value="light" size="small">
+                      <v-icon start icon="mdi-white-balance-sunny" />
+                      浅色
+                    </v-btn>
+                  </v-btn-toggle>
+                </div>
+                <v-divider class="my-1" />
                 <v-list-item @click="$emit('toggle-performance-monitor')">
                   <template #prepend>
                     <v-icon> mdi-speedometer </v-icon>
@@ -323,6 +345,7 @@ export default {
       size: { width: 0, height: 0 },
       resizeObserver: null,
       accentColor: getSetting('theme.accentColor') || '#1976d2',
+      themeMode: getSetting('theme.mode') || 'dark',
       accentPresets: ['#1976d2', '#7c4dff', '#00a86b', '#ff7043', '#e91e63', '#00acc1'],
       autoMinimize: getSetting('display.toolbarAutoMinimize') === true,
       handwriting: getSetting('hitokoto.handwriting') === true,
@@ -463,6 +486,11 @@ export default {
     setFont(key, value) {
       this.fontValues[key] = value
       setFontSetting(key, value)
+    },
+    setThemeMode(value) {
+      if (!value) return
+      this.themeMode = value
+      setSetting('theme.mode', value)
     },
     pickAccent() {
       window.dispatchEvent(new CustomEvent('classworks-pick-accent'))

@@ -41,6 +41,7 @@
       </transition>
     </router-view>
     <global-message />
+    <system-notice-banner />
     <rate-limit-modal />
 
     <!-- Liquid Glass 性能回退提示 -->
@@ -67,6 +68,7 @@ import { useTheme } from 'vuetify'
 import { getSetting, setSetting, watchSettings } from '@/utils/settings'
 import { recordCurrentVersion } from '@/utils/pwaVersions'
 import RateLimitModal from '@/components/RateLimitModal.vue'
+import SystemNoticeBanner from '@/components/SystemNoticeBanner.vue'
 import { DEFAULT_GLASS_WALLPAPER, loadGlassWallpaper } from '@/components/glass/glassContext'
 import {
   disableGlassAutoApply,
@@ -1198,6 +1200,27 @@ body.cw-webgl-glass .v-checkbox .v-selection-control__input {
 body.cw-webgl-glass .v-switch .v-switch__thumb,
 body.cw-webgl-glass .v-selection-control__input > .v-icon {
   opacity: 1 !important;
+}
+
+/* 开关 / 复选：去掉玻璃主题下多出的白框与半透明轨道 */
+body.theme-liquid .v-switch .v-switch__track {
+  border: none !important;
+  background-color: rgba(255, 255, 255, 0.24) !important;
+  opacity: 1 !important;
+}
+
+body.theme-liquid .v-switch.v-switch--selected .v-switch__track {
+  background-color: rgb(var(--v-theme-primary)) !important;
+}
+
+body.theme-liquid .v-switch .v-switch__thumb {
+  background-color: #fff !important;
+  border: none !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4) !important;
+}
+
+body.theme-liquid .v-selection-control__input {
+  outline: none !important;
 }
 
 /* PWA 独立模式下去掉右侧页面滚动条 */

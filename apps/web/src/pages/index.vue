@@ -1597,6 +1597,10 @@ export default {
               exclude: cached.attendance?.exclude || [],
             },
           }
+          // 科目配置来自 KV，启动时先用缓存恢复，避免网络返回前看板空白
+          if (Array.isArray(cached.subjects) && cached.subjects.length) {
+            this.state.availableSubjects = cached.subjects
+          }
           this.state.synced = false
           return true
         }
@@ -1609,7 +1613,15 @@ export default {
     writeStartupCache() {
       if (!getSetting('performance.startupCache')) return
       try {
-        localStorage.setItem(this.getStartupCacheKey(), JSON.stringify(this.state.boardData))
+        const payload = {
+          homework: this.state.boardData.homework || {},
+          attendance: this.state.boardData.attendance || {},
+          subjects: this.state.availableSubjects || [],
+          savedAt: Date.now(),
+        }
+        // 尚未拉到作业数据时不覆盖已有缓存
+        if (!Object.keys(payload.homework).length) return
+        localStorage.setItem(this.getStartupCacheKey(), JSON.stringify(payload))
       } catch (error) {
         console.warn('写入作业缓存失败', error)
       }
@@ -1827,6 +1839,7 @@ export default {
         if (subjectsResponse && Array.isArray(subjectsResponse)) {
           // 更新科目列表
           this.state.availableSubjects = subjectsResponse
+          this.writeStartupCache()
         }
       } catch (error) {
         console.warn('Failed to load subject configuration:', error)
@@ -2076,6 +2089,7 @@ export default {
 
     async fitFontSize() {
       if (!this.autoFont) return
+      const overflow = () => document.documentElement.scrollHeight > window.innerHeight + 4
       let low = FONT_SIZE_MIN
       let high = FONT_SIZE_MAX
       let best = FONT_SIZE_MIN
@@ -2085,16 +2099,24 @@ export default {
         this.state.contentStyle = { 'font-size': `${mid}px` }
         await this.$nextTick()
         await new Promise((resolve) => requestAnimationFrame(resolve))
-        const fits = document.documentElement.scrollHeight <= window.innerHeight + 4
-        if (fits) {
+        if (!overflow()) {
           best = mid
           low = mid + 1
         } else {
           high = mid - 1
         }
       }
+      // 二分结束后再向下校验，避免边界情况下仍有溢出
       this.state.fontSize = best
       this.state.contentStyle = { 'font-size': `${best}px` }
+      for (let guard = 0; guard < 4; guard++) {
+        await this.$nextTick()
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        if (!overflow() || best <= FONT_SIZE_MIN) break
+        best -= 1
+        this.state.fontSize = best
+        this.state.contentStyle = { 'font-size': `${best}px` }
+      }
     },
 
     updateBackendUrl() {
@@ -2678,6 +2700,7 @@ export default {
 
         if (key === 'subjects') {
           this.state.availableSubjects = value
+          this.writeStartupCache()
           continue
         }
 
