@@ -258,10 +258,10 @@ const settingsDefinitions = {
   },
   'display.toolbarAutoMinimize': {
     type: 'boolean',
-    default: false,
-    description: '字号浮窗 1 分钟未操作自动收起',
+    default: true,
+    description: '浮动工具栏 1 分钟未操作自动收起',
     icon: 'mdi-dock-left',
-    // 启用后，字号浮窗在 1 分钟无操作时自动收起并吸附到屏幕左端
+    // 启用后，浮动工具栏在 1 分钟无操作时自动收起并吸附到屏幕左下角
   },
   'display.cardKaiti': {
     type: 'boolean',
@@ -272,7 +272,7 @@ const settingsDefinitions = {
   },
   'hitokoto.handwriting': {
     type: 'boolean',
-    default: false,
+    default: true,
     description: '一言使用手写字体',
     icon: 'mdi-fountain-pen-tip',
     // 启用后，一言英文使用 Inkfree、中文使用华文行楷
@@ -373,6 +373,36 @@ const settingsDefinitions = {
     description: '字体大小',
     icon: 'mdi-format-size',
   },
+  'font.auto': {
+    type: 'boolean',
+    default: false,
+    description: '自动字号（在显示全部卡片的前提下取最大字号）',
+    icon: 'mdi-fit-to-page-outline',
+  },
+  'font.homework': {
+    type: 'string',
+    default: 'default',
+    description: '作业文本字体',
+    icon: 'mdi-format-font',
+  },
+  'font.timecard': {
+    type: 'string',
+    default: 'default',
+    description: '时间卡片字体',
+    icon: 'mdi-clock-outline',
+  },
+  'font.other': {
+    type: 'string',
+    default: 'default',
+    description: '其他文本字体',
+    icon: 'mdi-format-text',
+  },
+  'home.frequentActions': {
+    type: 'boolean',
+    default: true,
+    description: '底部按钮按使用次数排序（常用 4 个 + 更多）',
+    icon: 'mdi-dots-grid',
+  },
   'layout.compact': {
     type: 'boolean',
     default: false,
@@ -404,6 +434,24 @@ const settingsDefinitions = {
     default: true,
     description: '课程表浮窗显示天气',
     icon: 'mdi-weather-partly-cloudy',
+  },
+  'timetable.countdownEnabled': {
+    type: 'boolean',
+    default: true,
+    description: '课程表浮窗显示倒计时（期末 / 高考）',
+    icon: 'mdi-timer-sand',
+  },
+  'timetable.showProgress': {
+    type: 'boolean',
+    default: true,
+    description: '课程表浮窗显示当前课程进度条',
+    icon: 'mdi-progress-clock',
+  },
+  'timetable.countdowns': {
+    type: 'string',
+    default: '',
+    description: '倒计时事件（JSON 数组，包含名称与日期）',
+    icon: 'mdi-calendar-clock',
   },
   'timetable.deadlineReminder': {
     type: 'boolean',
@@ -573,6 +621,12 @@ const settingsDefinitions = {
     default: '',
     description: '本地背景图片（Base64）',
     icon: 'mdi-image-area',
+  },
+  'background.videoId': {
+    type: 'string',
+    default: '',
+    description: '本地动态背景视频（IndexedDB 标识）',
+    icon: 'mdi-video',
   },
   'background.blur': {
     type: 'number',

@@ -65,6 +65,61 @@
 
       <v-divider class="my-2" />
       <setting-item :setting-key="'display.lateStudentsArePresent'" />
+
+      <v-divider class="my-2" />
+      <v-list-item>
+        <template #prepend>
+          <v-icon class="mr-3" icon="mdi-format-font" />
+        </template>
+        <v-list-item-title>文本字体</v-list-item-title>
+        <v-list-item-subtitle>
+          分别指定作业、时间卡片与其他文本的字体（使用系统字体，离线可用）
+        </v-list-item-subtitle>
+      </v-list-item>
+      <div class="px-4 pb-3">
+        <v-select
+          v-for="field in fontFields"
+          :key="field.key"
+          v-model="fontValues[field.key]"
+          :items="fontOptions"
+          :label="field.label"
+          class="mb-2"
+          density="comfortable"
+          hide-details
+          variant="outlined"
+          @update:model-value="onFontChange(field.key, $event)"
+        />
+        <div class="d-flex align-center flex-wrap gap-2 mt-1">
+          <v-btn
+            prepend-icon="mdi-upload"
+            size="small"
+            variant="tonal"
+            @click="$refs.fontInput.click()"
+          >
+            导入字体文件
+          </v-btn>
+          <span class="text-caption text-medium-emphasis">支持 ttf / otf / woff / woff2，保存在本机</span>
+          <input
+            ref="fontInput"
+            accept=".ttf,.otf,.woff,.woff2"
+            class="d-none"
+            type="file"
+            @change="onImportFont"
+          />
+        </div>
+        <div v-if="customFonts.length" class="d-flex flex-wrap gap-2 mt-2">
+          <v-chip
+            v-for="font in customFonts"
+            :key="font.id"
+            closable
+            size="small"
+            variant="tonal"
+            @click:close="onRemoveFont(font)"
+          >
+            {{ font.name }}
+          </v-chip>
+        </div>
+      </div>
     </v-list>
   </settings-card>
 </template>
@@ -73,6 +128,14 @@
 import SettingsCard from '@/components/SettingsCard.vue'
 import SettingItem from '@/components/settings/SettingItem.vue'
 import { getSetting, setSetting } from '@/utils/settings'
+import {
+  applyFontSettings,
+  getFontOptions,
+  importCustomFont,
+  listCustomFonts,
+  loadCustomFonts,
+  removeCustomFont,
+} from '@/utils/fonts'
 import { useTheme } from 'vuetify'
 
 export default {
@@ -87,6 +150,18 @@ export default {
   data() {
     return {
       localTheme: getSetting('theme.mode'),
+      fontOptions: getFontOptions(),
+      customFonts: listCustomFonts(),
+      fontFields: [
+        { key: 'font.homework', label: '作业文本字体' },
+        { key: 'font.timecard', label: '时间卡片字体' },
+        { key: 'font.other', label: '其他文本字体' },
+      ],
+      fontValues: {
+        'font.homework': getSetting('font.homework'),
+        'font.timecard': getSetting('font.timecard'),
+        'font.other': getSetting('font.other'),
+      },
     }
   },
 
@@ -94,6 +169,46 @@ export default {
     localTheme(newValue) {
       setSetting('theme.mode', newValue)
       this.theme.global.name.value = newValue
+    },
+  },
+
+  mounted() {
+    loadCustomFonts().then(() => this.refreshFonts())
+  },
+
+  methods: {
+    refreshFonts() {
+      this.fontOptions = getFontOptions()
+      this.customFonts = listCustomFonts()
+    },
+    async onImportFont(event) {
+      const file = event.target.files?.[0]
+      event.target.value = ''
+      if (!file) return
+      try {
+        await importCustomFont(file)
+        this.refreshFonts()
+        this.$message?.success?.('字体已导入', '可在上方字体选择中使用')
+      } catch (error) {
+        this.$message?.error?.('导入失败', error.message || '字体文件无法读取')
+      }
+    },
+    async onRemoveFont(font) {
+      try {
+        await removeCustomFont(font.id)
+        this.refreshFonts()
+        this.fontValues = {
+          'font.homework': getSetting('font.homework'),
+          'font.timecard': getSetting('font.timecard'),
+          'font.other': getSetting('font.other'),
+        }
+      } catch (error) {
+        this.$message?.error?.('删除失败', error.message || '请稍后重试')
+      }
+    },
+    onFontChange(key, value) {
+      setSetting(key, value)
+      applyFontSettings()
     },
   },
 }

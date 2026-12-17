@@ -72,18 +72,22 @@ export default {
     }
   },
   computed: {
+    fontRatio() {
+      // 手写体（Inkfree / 华文行楷）字形偏小，按接近作业正文字号显示
+      return this.handwriting ? 1 : HITOKOTO_FONT_RATIO
+    },
     contentStyle() {
       return {
-        'font-size': `${this.fontSize * HITOKOTO_FONT_RATIO}px`,
+        'font-size': `${this.fontSize * this.fontRatio}px`,
         'white-space': 'pre-wrap',
-        'line-height': '1.6',
+        'line-height': this.handwriting ? '1.75' : '1.6',
         'text-align': 'left',
       }
     },
     authorStyle() {
       const AUTHOR_FONT_RATIO = 0.6 // Author font size is 60% of the main font size
       return {
-        'font-size': `${this.fontSize * HITOKOTO_FONT_RATIO * AUTHOR_FONT_RATIO}px`,
+        'font-size': `${this.fontSize * this.fontRatio * AUTHOR_FONT_RATIO}px`,
         'text-align': 'left',
       }
     },

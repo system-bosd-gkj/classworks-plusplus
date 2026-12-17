@@ -9,7 +9,17 @@
     <div class="px-4 pb-4">
       <!-- 预览区域 -->
       <div class="preview-area mb-6" :style="previewContainerStyle">
-        <div class="preview-bg" :style="previewBgStyle" />
+        <video
+          v-if="previewVideoSrc"
+          :key="previewVideoSrc"
+          :src="previewVideoSrc"
+          class="preview-video"
+          autoplay
+          loop
+          muted
+          playsinline
+        />
+        <div v-else class="preview-bg" :style="previewBgStyle" />
         <div class="preview-overlay" :style="previewOverlayStyle" />
         <div class="preview-text">背景预览</div>
       </div>
@@ -37,8 +47,8 @@
       <div v-if="imageSource === 'url'" class="mb-4">
         <v-text-field
           v-model="localUrl"
-          label="图片地址"
-          placeholder="https://example.com/background.jpg"
+          label="图片 / 视频地址"
+          placeholder="https://example.com/background.mp4"
           variant="outlined"
           density="compact"
           prepend-inner-icon="mdi-link"
@@ -60,6 +70,9 @@
             {{ preset.label }}
           </v-chip>
         </div>
+        <div class="text-caption text-medium-emphasis mt-2">
+          支持直接填写 MP4 / MOV / WebM 视频地址，动态背景会自动静音循环播放。
+        </div>
       </div>
 
       <!-- 本地上传 -->
@@ -73,14 +86,15 @@
           @click="triggerFileInput"
         >
           <v-icon size="40" color="primary" class="mb-2"> mdi-image-plus </v-icon>
-          <div class="text-body-2">点击或拖拽图片到此处上传</div>
+          <div class="text-body-2">点击或拖拽图片 / 视频到此处上传</div>
           <div class="text-caption text-medium-emphasis mt-1">
-            支持 JPG、PNG、WebP、GIF（建议小于 {{ maxImageSizeMB }}MB）
+            图片支持 JPG、PNG、WebP、GIF（建议小于 {{ maxImageSizeMB }}MB）；
+            视频支持 MP4、MOV、WebM（建议小于 {{ maxVideoSizeMB }}MB，静音循环播放）
           </div>
           <input
             ref="fileInput"
             type="file"
-            accept="image/*"
+            accept="image/*,video/mp4,video/quicktime,video/webm"
             style="display: none"
             @change="handleFileChange"
           />
@@ -100,6 +114,21 @@
         <div v-if="localImageData" class="d-flex align-center ga-2">
           <v-chip color="success" prepend-icon="mdi-check-circle" size="small">
             已上传本地图片
+          </v-chip>
+          <v-btn
+            size="small"
+            variant="text"
+            color="error"
+            prepend-icon="mdi-delete"
+            @click="clearUploadedImage"
+          >
+            清除
+          </v-btn>
+        </div>
+
+        <div v-if="localVideoId" class="d-flex align-center ga-2">
+          <v-chip color="success" prepend-icon="mdi-video-check" size="small">
+            已上传动态背景视频{{ localVideoName ? `（${localVideoName}）` : '' }}
           </v-chip>
           <v-btn
             size="small"
@@ -194,6 +223,11 @@
 import SettingsCard from '@/components/SettingsCard.vue'
 import SettingItem from '@/components/settings/SettingItem.vue'
 import { getSetting, setSetting, resetSetting } from '@/utils/settings'
+import {
+  deleteBackgroundVideo,
+  getBackgroundVideoUrl,
+  saveBackgroundVideo,
+} from '@/utils/backgroundMedia'
 
 const URL_PRESETS = [
   {
@@ -209,6 +243,15 @@ const URL_PRESETS = [
 ]
 
 const MAX_IMAGE_SIZE_MB = 10
+const MAX_VIDEO_SIZE_MB = 60
+const VIDEO_BG_PATTERN = /\.(mp4|mov|m4v|webm|ogv)(\?|#|$)/i
+
+function isVideoSource(src) {
+  if (!src) return false
+  if (/^data:video\//i.test(src)) return true
+  if (/^data:/i.test(src)) return false
+  return VIDEO_BG_PATTERN.test(src)
+}
 
 export default {
   name: 'BackgroundSettingsCard',
@@ -217,11 +260,15 @@ export default {
   data() {
     const imageData = getSetting('background.imageData') || ''
     const url = getSetting('background.url') || ''
+    const videoId = getSetting('background.videoId') || ''
 
     return {
-      imageSource: imageData ? 'upload' : 'url',
+      imageSource: videoId || imageData ? 'upload' : 'url',
       localUrl: url,
       localImageData: imageData,
+      localVideoId: videoId,
+      localVideoName: '',
+      localVideoUrl: '',
       localBlur: getSetting('background.blur') ?? 10,
       localOpacity: getSetting('background.opacity') ?? 30,
       isDragging: false,
@@ -230,6 +277,7 @@ export default {
       urlPresets: URL_PRESETS,
       settingItemKey: 0,
       maxImageSizeMB: MAX_IMAGE_SIZE_MB,
+      maxVideoSizeMB: MAX_VIDEO_SIZE_MB,
     }
   },
 
@@ -242,6 +290,12 @@ export default {
       if (this.imageSource === 'url' && this.localUrl) {
         return this.localUrl
       }
+      return ''
+    },
+
+    previewVideoSrc() {
+      if (this.imageSource === 'upload') return this.localVideoUrl
+      if (this.imageSource === 'url' && isVideoSource(this.localUrl)) return this.localUrl
       return ''
     },
 
@@ -293,7 +347,7 @@ export default {
         new URL(val)
         return true
       } catch {
-        return '请输入有效的图片地址'
+        return '请输入有效的图片或视频地址'
       }
     },
 
@@ -334,12 +388,23 @@ export default {
     processFile(file) {
       this.uploadWarning = ''
 
-      if (!file.type.startsWith('image/')) {
-        this.uploadWarning = '请选择图片文件'
+      const isVideo = file.type.startsWith('video/')
+      if (!isVideo && !file.type.startsWith('image/')) {
+        this.uploadWarning = '请选择图片或视频文件'
         return
       }
 
       const sizeMB = file.size / 1024 / 1024
+
+      if (isVideo) {
+        if (sizeMB > MAX_VIDEO_SIZE_MB) {
+          this.uploadWarning = `视频大小为 ${sizeMB.toFixed(1)}MB，超过 ${MAX_VIDEO_SIZE_MB}MB 限制`
+          return
+        }
+        this.storeVideoFile(file)
+        return
+      }
+
       if (sizeMB > MAX_IMAGE_SIZE_MB) {
         this.uploadWarning = `图片大小为 ${sizeMB.toFixed(1)}MB，超过 ${MAX_IMAGE_SIZE_MB}MB 限制，请压缩后重试`
         return
@@ -348,25 +413,59 @@ export default {
       const reader = new FileReader()
       reader.onload = (e) => {
         this.localImageData = e.target.result
+        this.localVideoId = ''
+        if (this.localVideoUrl) {
+          URL.revokeObjectURL(this.localVideoUrl)
+          this.localVideoUrl = ''
+        }
+        this.localVideoName = ''
       }
       reader.readAsDataURL(file)
     },
 
+    async storeVideoFile(file) {
+      try {
+        const id = await saveBackgroundVideo(file)
+        if (this.localVideoUrl) URL.revokeObjectURL(this.localVideoUrl)
+        this.localVideoId = id
+        this.localVideoName = file.name || ''
+        this.localVideoUrl = URL.createObjectURL(file)
+        this.localImageData = ''
+      } catch (error) {
+        console.error('保存动态背景失败:', error)
+        this.uploadWarning = '动态背景保存失败，请重试或改用网络视频地址'
+      }
+    },
+
     clearUploadedImage() {
       this.localImageData = ''
+      this.localVideoId = ''
+      this.localVideoName = ''
+      if (this.localVideoUrl) {
+        URL.revokeObjectURL(this.localVideoUrl)
+        this.localVideoUrl = ''
+      }
       this.uploadWarning = ''
     },
 
     async saveAll() {
       this.saving = true
       try {
-        // Determine which image source to persist
+        const previousVideoId = getSetting('background.videoId') || ''
+        // Determine which media source to persist
         if (this.imageSource === 'upload') {
-          setSetting('background.imageData', this.localImageData || '')
+          setSetting('background.videoId', this.localVideoId || '')
+          setSetting('background.imageData', this.localVideoId ? '' : this.localImageData || '')
           setSetting('background.url', '')
         } else {
+          setSetting('background.videoId', '')
           setSetting('background.url', this.localUrl || '')
           setSetting('background.imageData', '')
+        }
+
+        // 旧视频不再使用时删除，避免 IndexedDB 留下孤儿数据
+        if (previousVideoId && previousVideoId !== (this.localVideoId || '')) {
+          deleteBackgroundVideo(previousVideoId).catch(() => {})
         }
 
         setSetting('background.blur', this.localBlur)
@@ -380,11 +479,18 @@ export default {
       resetSetting('background.enabled')
       resetSetting('background.url')
       resetSetting('background.imageData')
+      resetSetting('background.videoId')
       resetSetting('background.blur')
       resetSetting('background.opacity')
 
       this.localUrl = getSetting('background.url') || ''
       this.localImageData = getSetting('background.imageData') || ''
+      this.localVideoId = ''
+      this.localVideoName = ''
+      if (this.localVideoUrl) {
+        URL.revokeObjectURL(this.localVideoUrl)
+        this.localVideoUrl = ''
+      }
       this.localBlur = getSetting('background.blur') ?? 10
       this.localOpacity = getSetting('background.opacity') ?? 30
       this.imageSource = 'url'
@@ -393,12 +499,29 @@ export default {
       this.settingItemKey++
     },
   },
+
+  async mounted() {
+    // 恢复已保存的视频背景预览
+    if (this.localVideoId) {
+      const url = await getBackgroundVideoUrl(this.localVideoId)
+      if (url) this.localVideoUrl = url
+    }
+  },
 }
 </script>
 
 <style scoped>
 .preview-area {
   transition: all 0.3s ease;
+}
+
+.preview-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scale(1.05);
 }
 
 .preview-text {

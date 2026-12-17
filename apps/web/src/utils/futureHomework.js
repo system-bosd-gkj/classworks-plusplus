@@ -27,13 +27,17 @@ export function saveFutureHomework(list) {
   }
 }
 
-export function addFutureHomework({ subject, date, content }) {
-  if (!subject || !date || !content?.trim()) return null
+export function addFutureHomework({ subject, date, startDate, endDate, content }) {
+  const start = normalizeDate(startDate || date)
+  const end = normalizeDate(endDate || startDate || date)
+  if (!subject || !start || !content?.trim()) return null
   const list = loadFutureHomework()
   const task = {
     id: `future-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
     subject,
-    date: normalizeDate(date),
+    startDate: start,
+    endDate: end && end >= start ? end : start,
+    date: start, // 兼容旧数据
     content: content.trim(),
     createdAt: Date.now(),
   }
@@ -54,7 +58,9 @@ export function getFutureHomeworkFor(dateString) {
   if (!target) return {}
   const grouped = {}
   for (const task of loadFutureHomework()) {
-    if (normalizeDate(task.date) !== target) continue
+    const start = normalizeDate(task.startDate || task.date)
+    const end = normalizeDate(task.endDate || task.startDate || task.date) || start
+    if (!start || target < start || target > end) continue
     if (!grouped[task.subject]) grouped[task.subject] = []
     grouped[task.subject].push(...task.content.split('\n').filter((line) => line.trim()))
   }

@@ -1,5 +1,13 @@
 <template>
-  <div ref="gridContainer" class="grid-masonry" :class="{ 'grid-compact': compact }">
+  <!-- 卡片管理：拖动排序 / 拖到顶部删除 / 拖到右侧保持数秒移到明天 -->
+  <div v-if="managing" class="card-manage-bar">
+    <v-icon class="mr-2" icon="mdi-gesture-swipe" size="18" />
+    <span class="text-caption">拖动卡片排序 · 拖到顶部删除 · 拖到右侧保持 2 秒移到明天</span>
+    <v-spacer />
+    <v-btn size="small" variant="text" @click="exitManage">完成</v-btn>
+  </div>
+
+  <div class="grid-masonry" :class="{ 'grid-compact': compact }" ref="gridContainer">
     <TransitionGroup name="grid">
       <div
         v-for="item in visibleItems"
@@ -10,6 +18,15 @@
           order: item.order,
         }"
         class="grid-item"
+        :class="{
+          'grid-item-manageable': managing && isManageable(item),
+          'grid-item-dragging': manageDragKey === item.key,
+        }"
+        @contextmenu="onCardContextMenu($event, item)"
+        @pointerdown="onCardPointerDown($event, item)"
+        @pointerup="cancelLongPress"
+        @pointermove="cancelLongPressOnMove"
+        @pointercancel="cancelLongPress"
       >
         <!-- 时间卡片 -->
         <div v-if="item.type === 'time'">
@@ -249,6 +266,107 @@
       </TransitionGroup>
     </div>
   </div>
+
+  <!-- 右键 / 长按菜单 -->
+  <div
+    v-if="menuVisible"
+    class="card-menu-backdrop"
+    @click="menuVisible = false"
+    @contextmenu.prevent="menuVisible = false"
+  />
+  <v-card
+    v-if="menuVisible"
+    class="card-menu"
+    :style="menuStyle"
+    elevation="12"
+    rounded="lg"
+  >
+    <v-list density="compact" nav>
+      <v-list-item prepend-icon="mdi-tune" @click="enterManage">
+        <v-list-item-title>管理卡片</v-list-item-title>
+      </v-list-item>
+      <v-list-item prepend-icon="mdi-history" @click="openHistory">
+        <v-list-item-title>作业历史记录</v-list-item-title>
+      </v-list-item>
+      <v-list-item base-color="error" prepend-icon="mdi-delete-outline" @click="deleteMenuItem">
+        <v-list-item-title>删除此卡片</v-list-item-title>
+      </v-list-item>
+    </v-list>
+  </v-card>
+
+  <!-- 管理拖拽落点 -->
+  <div
+    v-if="manageDragKey"
+    class="manage-drop-top"
+    :class="{ 'manage-drop-active': dropZone === 'top' }"
+  >
+    <v-icon class="mr-2" icon="mdi-delete-alert" />
+    松手删除此卡片
+  </div>
+  <div
+    v-if="manageDragKey"
+    class="manage-drop-right"
+    :class="{ 'manage-drop-active': dropZone === 'right' }"
+  >
+    <v-icon class="mb-1" icon="mdi-arrow-right-bold" />
+    <div class="text-caption">移到明天</div>
+    <v-progress-linear
+      class="mt-2"
+      color="primary"
+      height="4"
+      :model-value="tomorrowProgress"
+      rounded
+    />
+  </div>
+  <div v-if="manageDragKey" class="manage-drag-ghost" :style="ghostStyle">
+    {{ dragItemName }}
+  </div>
+
+  <!-- 作业历史记录（仅本地，类回收站） -->
+  <v-dialog v-model="historyOpen" max-width="560">
+    <v-card rounded="xl">
+      <v-card-title class="d-flex align-center">
+        <v-icon class="mr-2" color="primary"> mdi-history </v-icon>
+        作业历史记录
+        <v-spacer />
+        <v-btn icon="mdi-close" variant="text" @click="historyOpen = false" />
+      </v-card-title>
+      <v-card-text>
+        <div class="text-caption text-medium-emphasis mb-3">
+          仅保存在本机，删除卡片后可在这里找回；随时可清空。
+        </div>
+        <v-alert v-if="!historyItems.length" density="compact" type="info" variant="tonal">
+          还没有删除记录
+        </v-alert>
+        <div v-for="entry in historyItems" :key="entry.id" class="history-row">
+          <div class="history-main">
+            <div class="text-subtitle-2 font-weight-bold">{{ entry.subject }}</div>
+            <div class="history-content">{{ entry.content }}</div>
+            <div class="text-caption text-medium-emphasis">{{ formatHistoryTime(entry.deletedAt) }}</div>
+          </div>
+          <div class="d-flex flex-column ga-1">
+            <v-btn size="small" variant="tonal" @click="restoreHistory(entry)"> 恢复 </v-btn>
+            <v-btn size="small" variant="text" color="error" @click="forgetHistory(entry)">
+              移除
+            </v-btn>
+          </div>
+        </div>
+      </v-card-text>
+      <v-card-actions>
+        <v-btn
+          v-if="historyItems.length"
+          color="error"
+          prepend-icon="mdi-delete-sweep"
+          variant="text"
+          @click="clearHistoryAll"
+        >
+          清空历史
+        </v-btn>
+        <v-spacer />
+        <v-btn variant="text" @click="historyOpen = false">关闭</v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
 </template>
 
 <script>
@@ -258,6 +376,14 @@ import ConciseExamCard from '@/components/home/ConciseExamCard.vue'
 import GlassPanel from '@/components/glass/GlassPanel.vue'
 import { getSetting } from '@/utils/settings.js'
 import { getHomeworkDeadlineLines } from '@/utils/timetable.js'
+import {
+  addHomeworkHistory,
+  clearHomeworkHistory,
+  loadCardOrder,
+  loadHomeworkHistory,
+  removeHomeworkHistory,
+  saveCardOrder,
+} from '@/utils/homeworkActions.js'
 
 export default {
   name: 'HomeworkGrid',
@@ -301,19 +427,87 @@ export default {
       default: () => ({}),
     },
   },
-  emits: ['open-dialog', 'open-attendance', 'disabled-click'],
+  emits: [
+    'open-dialog',
+    'open-attendance',
+    'disabled-click',
+    'delete-card',
+    'move-card-tomorrow',
+    'restore-card',
+  ],
   data() {
     return {
       isReadOnlyToken: false,
       resizeRaf: null,
       deadlineTick: 0,
       deadlineTimer: null,
+      // 右键 / 长按菜单
+      menuVisible: false,
+      menuPos: { x: 0, y: 0 },
+      menuItem: null,
+      longPressTimer: null,
+      longPressStart: { x: 0, y: 0 },
+      longPressFired: false,
+      // 卡片管理
+      managing: false,
+      cardOrder: loadCardOrder(),
+      manageOrder: [],
+      manageDragKey: '',
+      dragItemName: '',
+      dragPointer: { x: 0, y: 0 },
+      dropZone: 'none',
+      tomorrowTimer: null,
+      tomorrowProgress: 0,
+      // 历史记录
+      historyOpen: false,
+      historyItems: [],
     }
   },
   computed: {
     // 紧凑模式去掉时间卡片，把空间留给作业
     visibleItems() {
-      return this.compact ? this.sortedItems.filter((item) => item.type !== 'time') : this.sortedItems
+      const items = this.compact
+        ? this.sortedItems.filter((item) => item.type !== 'time')
+        : this.sortedItems
+      if (!this.cardOrder.length) return items
+      // 只重排作业 / 自定义卡片，考试、时间、一言等卡片保持原位置
+      const slots = []
+      items.forEach((item, index) => {
+        if (item.type === 'homework' || item.type === 'custom') slots.push(index)
+      })
+      if (!slots.length) return items
+      const movable = slots.map((index) => items[index])
+      const originalIndex = new Map(items.map((item, index) => [item.key, index]))
+      movable.sort((a, b) => {
+        const ia = this.cardOrder.indexOf(a.key)
+        const ib = this.cardOrder.indexOf(b.key)
+        const ra = ia < 0 ? Number.MAX_SAFE_INTEGER : ia
+        const rb = ib < 0 ? Number.MAX_SAFE_INTEGER : ib
+        if (ra !== rb) return ra - rb
+        return originalIndex.get(a.key) - originalIndex.get(b.key)
+      })
+      const result = [...items]
+      slots.forEach((slot, index) => {
+        result[slot] = movable[index]
+      })
+      // CSS Grid 的 order 会覆盖 DOM 顺序，按新顺序重新编号
+      return result.map((item, index) => ({ ...item, order: index }))
+    },
+    menuStyle() {
+      const width = 220
+      const height = 168
+      const maxX = Math.max(8, window.innerWidth - width - 8)
+      const maxY = Math.max(8, window.innerHeight - height - 8)
+      return {
+        left: `${Math.min(Math.max(8, this.menuPos.x), maxX)}px`,
+        top: `${Math.min(Math.max(8, this.menuPos.y), maxY)}px`,
+      }
+    },
+    ghostStyle() {
+      return {
+        left: `${this.dragPointer.x + 12}px`,
+        top: `${this.dragPointer.y + 12}px`,
+      }
     },
   },
   async mounted() {
@@ -366,6 +560,9 @@ export default {
     })
   },
   beforeUnmount() {
+    this.cancelLongPress()
+    this.detachManageDrag()
+    this.stopTomorrowTimer()
     if (this.resizeObserver) {
       this.resizeObserver.disconnect()
     }
@@ -380,6 +577,201 @@ export default {
   },
   methods: {
     getSetting,
+    // ---------- 右键 / 长按菜单 ----------
+    isManageable(item) {
+      return item && (item.type === 'homework' || item.type === 'custom')
+    },
+    onCardContextMenu(event, item) {
+      if (!this.isManageable(item) || this.isEditingDisabled) return
+      event.preventDefault()
+      this.cancelLongPress()
+      this.openMenuAt(event.clientX, event.clientY, item)
+    },
+    onCardPointerDown(event, item) {
+      if (this.isEditingDisabled || !this.isManageable(item)) return
+      if (this.managing) {
+        if (event.button != null && event.button !== 0) return
+        this.beginManageDrag(event, item)
+        return
+      }
+      // 鼠标用右键菜单，触屏用长按
+      if (event.pointerType === 'mouse') return
+      this.cancelLongPress()
+      this.longPressStart = { x: event.clientX, y: event.clientY }
+      this.longPressTimer = setTimeout(() => {
+        this.longPressTimer = null
+        this.longPressFired = true
+        this.openMenuAt(event.clientX, event.clientY, item)
+      }, 600)
+    },
+    cancelLongPress() {
+      if (this.longPressTimer) {
+        clearTimeout(this.longPressTimer)
+        this.longPressTimer = null
+      }
+    },
+    cancelLongPressOnMove(event) {
+      if (!this.longPressTimer) return
+      const dx = event.clientX - this.longPressStart.x
+      const dy = event.clientY - this.longPressStart.y
+      if (Math.hypot(dx, dy) > 10) this.cancelLongPress()
+    },
+    openMenuAt(x, y, item) {
+      this.menuItem = item
+      this.menuPos = { x, y }
+      this.menuVisible = true
+    },
+    deleteMenuItem() {
+      const item = this.menuItem
+      this.menuVisible = false
+      if (item) this.deleteCard(item)
+    },
+    // ---------- 卡片管理 ----------
+    enterManage() {
+      this.menuVisible = false
+      this.managing = true
+      this.manageOrder = this.visibleItems
+        .filter((item) => this.isManageable(item))
+        .map((item) => item.key)
+    },
+    exitManage() {
+      this.managing = false
+      this.manageDragKey = ''
+      this.dropZone = 'none'
+      this.stopTomorrowTimer()
+      this.detachManageDrag()
+    },
+    findItem(key) {
+      return this.visibleItems.find((item) => item.key === key) || null
+    },
+    deleteCard(item) {
+      if (!item) return
+      // 计入本地历史，供「作业历史记录」找回
+      addHomeworkHistory({ subject: item.name || item.key, content: item.content || '' })
+      this.$emit('delete-card', { key: item.key, name: item.name || item.key })
+    },
+    moveCardToTomorrow(item) {
+      if (!item) return
+      this.$emit('move-card-tomorrow', {
+        key: item.key,
+        name: item.name || item.key,
+        content: item.content || '',
+      })
+    },
+    beginManageDrag(event, item) {
+      if (!this.manageOrder.length) {
+        this.manageOrder = this.visibleItems
+          .filter((entry) => this.isManageable(entry))
+          .map((entry) => entry.key)
+      }
+      event.preventDefault()
+      this.manageDragKey = item.key
+      this.dragItemName = item.name || item.key
+      this.dragPointer = { x: event.clientX, y: event.clientY }
+      this.dropZone = 'none'
+      this.tomorrowProgress = 0
+      window.addEventListener('pointermove', this.onManagePointerMove)
+      window.addEventListener('pointerup', this.endManageDrag)
+      window.addEventListener('pointercancel', this.endManageDrag)
+    },
+    detachManageDrag() {
+      window.removeEventListener('pointermove', this.onManagePointerMove)
+      window.removeEventListener('pointerup', this.endManageDrag)
+      window.removeEventListener('pointercancel', this.endManageDrag)
+    },
+    onManagePointerMove(event) {
+      if (!this.manageDragKey) return
+      this.dragPointer = { x: event.clientX, y: event.clientY }
+      const inTopZone = event.clientY < 72
+      const inRightZone = event.clientX > window.innerWidth - 120
+      const zone = inTopZone ? 'top' : inRightZone ? 'right' : 'none'
+
+      if (zone !== this.dropZone) {
+        this.dropZone = zone
+        if (zone === 'right') this.startTomorrowTimer()
+        else this.stopTomorrowTimer()
+      }
+
+      if (zone === 'none') this.reorderByPoint(event.clientX, event.clientY)
+    },
+    reorderByPoint(x, y) {
+      const el = document.elementFromPoint(x, y)
+      const gridItem = el?.closest?.('.grid-item')
+      const key = gridItem?.dataset?.key
+      if (!key || key === this.manageDragKey) return
+      const from = this.manageOrder.indexOf(this.manageDragKey)
+      const to = this.manageOrder.indexOf(key)
+      if (from < 0 || to < 0 || from === to) return
+      this.manageOrder.splice(from, 1)
+      this.manageOrder.splice(to, 0, this.manageDragKey)
+      this.cardOrder = [...this.manageOrder]
+    },
+    startTomorrowTimer() {
+      if (this.tomorrowTimer) return
+      this.tomorrowProgress = 0
+      this.tomorrowTimer = setInterval(() => {
+        this.tomorrowProgress = Math.min(100, this.tomorrowProgress + 5)
+        if (this.tomorrowProgress >= 100) {
+          this.stopTomorrowTimer()
+          const item = this.findItem(this.manageDragKey)
+          this.finishManageDrag()
+          this.moveCardToTomorrow(item)
+        }
+      }, 100)
+    },
+    stopTomorrowTimer() {
+      if (this.tomorrowTimer) {
+        clearInterval(this.tomorrowTimer)
+        this.tomorrowTimer = null
+      }
+      if (this.tomorrowProgress !== 0 && this.dropZone !== 'right') this.tomorrowProgress = 0
+    },
+    endManageDrag() {
+      if (!this.manageDragKey) return
+      const item = this.findItem(this.manageDragKey)
+      const zone = this.dropZone
+      const progress = this.tomorrowProgress
+      this.finishManageDrag()
+      if (zone === 'top') {
+        this.deleteCard(item)
+      } else if (zone === 'right' && progress >= 100) {
+        this.moveCardToTomorrow(item)
+      } else {
+        saveCardOrder(this.cardOrder)
+      }
+    },
+    finishManageDrag() {
+      this.detachManageDrag()
+      this.stopTomorrowTimer()
+      this.tomorrowProgress = 0
+      this.manageDragKey = ''
+      this.dropZone = 'none'
+    },
+    // ---------- 历史记录 ----------
+    openHistory() {
+      this.menuVisible = false
+      this.historyItems = loadHomeworkHistory()
+      this.historyOpen = true
+    },
+    restoreHistory(entry) {
+      this.$emit('restore-card', { subject: entry.subject, content: entry.content })
+      this.historyItems = removeHomeworkHistory(entry.id)
+    },
+    forgetHistory(entry) {
+      this.historyItems = removeHomeworkHistory(entry.id)
+    },
+    clearHistoryAll() {
+      clearHomeworkHistory()
+      this.historyItems = []
+    },
+    formatHistoryTime(timestamp) {
+      if (!timestamp) return ''
+      try {
+        return new Date(timestamp).toLocaleString('zh-CN')
+      } catch {
+        return ''
+      }
+    },
     // 根据「上交时间 → 课程」映射返回卡片红框（划线只作用于命中的作业行）
     deadlineClass(content) {
       // 依赖 tick 让组件每 30 秒重新计算
@@ -481,6 +873,12 @@ export default {
       items.forEach((item) => this.resizeGridItem(item, rowHeight, rowGap))
     },
     handleCardClick(type, key) {
+      // 长按刚打开菜单时不要同时触发卡片编辑
+      if (this.longPressFired) {
+        this.longPressFired = false
+        return
+      }
+      if (this.managing) return
       if (this.isEditingDisabled) {
         this.$emit('disabled-click')
         return
@@ -660,10 +1058,10 @@ export default {
 
 /* 深色模式下的序号配色在 App.vue 全局样式中覆盖 */
 
-/* 紧凑模式：隐藏时间卡片，最大限度压缩卡片间距、行高与内边距 */
+/* 紧凑模式：隐藏时间卡片，压缩但不贴字：保留最小呼吸间距 */
 .grid-compact {
-  gap: 4px !important;
-  padding: 0;
+  gap: 8px !important;
+  padding: 0 2px;
 }
 
 .grid-compact .grid-item {
@@ -671,34 +1069,35 @@ export default {
 }
 
 .grid-compact :deep(.v-card-text) {
-  padding: 2px 8px;
+  padding: 6px 10px;
 }
 
 .grid-compact :deep(.v-card-title) {
-  padding: 2px 8px;
-  font-size: 0.82rem;
-  line-height: 1.1;
+  padding: 6px 10px 2px;
+  font-size: 0.86rem;
+  line-height: 1.25;
 }
 
 .grid-compact .homework-item {
-  min-height: 1.05em;
+  min-height: 1.3em;
+  padding-block: 1px;
 }
 
 .grid-compact :deep(.v-list-item) {
-  min-height: 1.05em;
-  padding-block: 0;
+  min-height: 1.3em;
+  padding-block: 2px;
 }
 
 .grid-compact :deep(.v-list-item__content) {
-  line-height: 1.15;
+  line-height: 1.35;
 }
 
 .grid-compact .homework-index {
-  width: 1.05em;
-  height: 1.05em;
-  font-size: 0.62em;
-  margin-block-start: 0.02em;
-  margin-inline-end: 0.28em;
+  width: 1.2em;
+  height: 1.2em;
+  font-size: 0.66em;
+  margin-block-start: 0.1em;
+  margin-inline-end: 0.35em;
 }
 
 .cursor-not-allowed {
@@ -711,5 +1110,132 @@ export default {
 
 .v-card.cursor-not-allowed:hover {
   transform: none !important;
+}
+
+/* ================= 卡片右键 / 长按菜单与管理 ================= */
+.card-manage-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 8px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(var(--v-theme-primary), 0.1);
+  color: rgb(var(--v-theme-primary));
+}
+
+.card-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+}
+
+.card-menu {
+  position: fixed;
+  z-index: 2001;
+  width: 220px;
+}
+
+.grid-item-manageable {
+  touch-action: none;
+  cursor: grab;
+}
+
+.grid-item-dragging {
+  opacity: 0.45;
+  outline: 2px dashed rgb(var(--v-theme-primary));
+  outline-offset: -2px;
+  border-radius: 14px;
+}
+
+.manage-drop-top {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2100;
+  display: flex;
+  align-items: center;
+  padding: 10px 20px;
+  border-radius: 999px;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(211, 47, 47, 0.9);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  opacity: 0.75;
+  transition:
+    opacity 0.2s ease,
+    transform 0.2s ease;
+}
+
+.manage-drop-top.manage-drop-active {
+  opacity: 1;
+  transform: translateX(-50%) scale(1.06);
+}
+
+.manage-drop-right {
+  position: fixed;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 2100;
+  width: 96px;
+  padding: 14px 8px;
+  border-radius: 16px 0 0 16px;
+  text-align: center;
+  color: #fff;
+  background: rgba(25, 118, 210, 0.85);
+  box-shadow: -6px 0 24px rgba(0, 0, 0, 0.24);
+  pointer-events: none;
+  opacity: 0.7;
+  transition: opacity 0.2s ease;
+}
+
+.manage-drop-right.manage-drop-active {
+  opacity: 1;
+}
+
+.manage-drag-ghost {
+  position: fixed;
+  z-index: 2200;
+  max-width: 180px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(33, 33, 33, 0.85);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.18);
+}
+
+.history-row:last-child {
+  border-bottom: none;
+}
+
+.history-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.history-content {
+  margin: 2px 0 4px;
+  font-size: 0.82rem;
+  color: rgba(var(--v-theme-on-surface), 0.75);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 3.6em;
+  overflow: hidden;
 }
 </style>

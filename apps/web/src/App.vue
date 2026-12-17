@@ -9,8 +9,21 @@
     <!-- 自定义背景层 -->
     <template v-if="bgEnabled && !isLiquid">
       <div class="app-background-image">
+        <video
+          v-if="bgLoadedSrc && bgIsVideo"
+          :key="bgLoadedSrc"
+          :src="bgLoadedSrc"
+          class="app-background-img"
+          :style="bgImageStyle"
+          autoplay
+          loop
+          muted
+          playsinline
+          disablepictureinpicture
+          @error="handleBgImageError"
+        />
         <img
-          v-if="bgLoadedSrc"
+          v-else-if="bgLoadedSrc"
           :src="bgLoadedSrc"
           alt=""
           class="app-background-img"
@@ -54,6 +67,13 @@ import { useTheme } from 'vuetify'
 import { getSetting, setSetting, watchSettings } from '@/utils/settings'
 import { recordCurrentVersion } from '@/utils/pwaVersions'
 import RateLimitModal from '@/components/RateLimitModal.vue'
+import { DEFAULT_GLASS_WALLPAPER, loadGlassWallpaper } from '@/components/glass/glassContext'
+import {
+  disableGlassAutoApply,
+  enableGlassAutoApply,
+} from '@/components/glass/glassAutoApply'
+import { applyFontSettings, loadCustomFonts } from '@/utils/fonts'
+import { getBackgroundVideoUrl } from '@/utils/backgroundMedia'
 
 const theme = useTheme()
 
@@ -72,16 +92,23 @@ const appClasses = computed(() => ({
   'theme-liquid': isLiquid.value,
   'energy-saving': isEnergySaving.value,
 }))
-const liquidWallpaperStyle = computed(() => {
-  // 液态玻璃优先使用设置中的背景；未开启则使用 Bing 每日壁纸
+// 液态玻璃的 CSS 壁纸与 WebGL 折射采样必须使用同一张图
+const glassWallpaperUrl = ref('')
+
+async function refreshGlassWallpaper() {
   const custom = bgEnabled.value
     ? bgLoadedSrc.value || getSetting('background.imageData') || getSetting('background.url')
     : ''
-  return {
-    // 壁纸加载失败时用彩色渐变兜底，保证玻璃质感可见
-    backgroundImage: `url("${custom || BING_DAILY_WALLPAPER}"), linear-gradient(135deg, #1e3c72 0%, #2a5298 45%, #6a3093 100%)`,
-  }
-})
+  // 视频背景无法作为 WebGL 折射纹理，玻璃主题回退到默认壁纸
+  const usable = bgMediaKind.value === 'video' ? '' : custom
+  const resolved = await loadGlassWallpaper(usable || DEFAULT_GLASS_WALLPAPER)
+  glassWallpaperUrl.value = resolved || DEFAULT_GLASS_WALLPAPER
+}
+
+const liquidWallpaperStyle = computed(() => ({
+  // 壁纸加载失败时用彩色渐变兜底，保证玻璃质感可见
+  backgroundImage: `url("${glassWallpaperUrl.value || DEFAULT_GLASS_WALLPAPER}"), linear-gradient(135deg, #1e3c72 0%, #2a5298 45%, #6a3093 100%)`,
+}))
 
 // ---- Liquid Glass 性能监测与热回退 ----
 const perfSnackbar = ref(false)
@@ -254,8 +281,14 @@ function syncThemeEffects() {
     document.body.classList.remove('theme-fluent')
   }
   if (isLiquid.value) {
+    // 真实 WebGL 液态玻璃：所有控件由合成器重绘（节能模式下不启用）
+    if (!isEnergySaving.value) {
+      enableGlassAutoApply()
+      refreshGlassWallpaper()
+    }
     startPerfMonitor()
   } else {
+    disableGlassAutoApply()
     stopPerfMonitor()
   }
 }
@@ -268,11 +301,27 @@ watch(themeStyle, () => {
 const bgEnabled = ref(false)
 const bgRequestedSrc = ref('')
 const bgLoadedSrc = ref('')
+const bgMediaKind = ref('image')
 const bgBlur = ref(10)
 const bgOpacity = ref(30)
 
 const LAST_BG_KEY = 'classworks-last-bg-src'
 let bgLoadToken = 0
+
+// 动态背景：MP4 / MOV / WebM 等视频文件交给 <video> 播放，GIF 仍按图片处理
+function isVideoBgSource(src) {
+  if (!src) return false
+  if (/^data:video\//i.test(src)) return true
+  if (/^(blob|data):/i.test(src)) return false
+  try {
+    const u = new URL(src, window.location.href)
+    return /\.(mp4|mov|m4v|webm|ogv)$/i.test(u.pathname)
+  } catch {
+    return /\.(mp4|mov|m4v|webm|ogv)$/i.test(src)
+  }
+}
+
+const bgIsVideo = computed(() => bgMediaKind.value === 'video')
 
 function readLastGoodBg() {
   try {
@@ -312,17 +361,29 @@ function preloadImage(src, attempt = 0) {
   })
 }
 
-async function loadBackgroundSource(src) {
+async function loadBackgroundSource(src, kind) {
   const token = ++bgLoadToken
   bgRequestedSrc.value = src || ''
 
   if (!src) {
     bgLoadedSrc.value = ''
+    bgMediaKind.value = 'image'
     return
   }
 
-  // 已经是当前显示的图片，无需重复加载
+  const isVideo = kind === 'video' || isVideoBgSource(src)
+  bgMediaKind.value = isVideo ? 'video' : 'image'
+
+  // 已经是当前显示的资源，无需重复加载
   if (src === bgLoadedSrc.value) return
+
+  // 视频背景不做图片预加载，直接交给 <video> 元素播放
+  if (isVideo) {
+    bgLoadedSrc.value = src
+    // blob: 地址只在本次会话有效，不能写进 last-good 缓存
+    if (!/^blob:/i.test(src)) writeLastGoodBg(src)
+    return
+  }
 
   for (let attempt = 0; attempt < 3; attempt++) {
     // 等待上一次图片加载的同时也要检查是否已被新的设置取代
@@ -347,18 +408,37 @@ async function loadBackgroundSource(src) {
   }
 }
 
-function loadBgSettings() {
+let bgSettingsVersion = 0
+
+async function loadBgSettings() {
+  const version = ++bgSettingsVersion
   bgEnabled.value = getSetting('background.enabled') || false
   const imageData = getSetting('background.imageData') || ''
   const url = getSetting('background.url') || ''
+  const videoId = getSetting('background.videoId') || ''
   bgBlur.value = getSetting('background.blur') ?? 10
   bgOpacity.value = getSetting('background.opacity') ?? 30
+
+  if (videoId) {
+    const videoUrl = await getBackgroundVideoUrl(videoId)
+    if (version !== bgSettingsVersion) return
+    if (videoUrl) {
+      loadBackgroundSource(videoUrl, 'video')
+      return
+    }
+  }
   loadBackgroundSource(imageData || url)
 }
 
 function handleBgImageError() {
-  // <img> 自身加载失败（例如运行期间缓存失效）时尝试回退
+  // 资源自身加载失败（例如运行期间缓存失效）时尝试回退
   if (!bgEnabled.value) return
+  if (bgMediaKind.value === 'video') {
+    // 视频解码失败时不循环重试，留空等待用户重新选择背景
+    bgLoadedSrc.value = ''
+    bgMediaKind.value = 'image'
+    return
+  }
   const imageData = getSetting('background.imageData') || ''
   const url = getSetting('background.url') || ''
   bgLoadedSrc.value = ''
@@ -370,10 +450,14 @@ function refreshBackgroundIfNeeded() {
   if (!bgEnabled.value) return
   const imageData = getSetting('background.imageData') || ''
   const url = getSetting('background.url') || ''
-  const requested = imageData || url
-  if (!requested) return
-  if (!bgLoadedSrc.value || bgLoadedSrc.value !== requested) {
-    loadBackgroundSource(requested)
+  const videoId = getSetting('background.videoId') || ''
+  if (!imageData && !url && !videoId) return
+  if (!bgLoadedSrc.value) {
+    loadBgSettings()
+    return
+  }
+  if (bgMediaKind.value === 'image' && (imageData || url) && bgLoadedSrc.value !== (imageData || url)) {
+    loadBgSettings()
   }
 }
 
@@ -394,6 +478,10 @@ const bgOverlayStyle = computed(() => ({
 }))
 
 let unwatchSettings = null
+
+watch([bgEnabled, bgLoadedSrc], () => {
+  if (isLiquid.value) refreshGlassWallpaper()
+})
 
 const onBeforeInstallPrompt = (e) => {
   e.preventDefault()
@@ -416,6 +504,8 @@ onMounted(() => {
   syncThemeEffects()
   applyAccentColor(getSetting('theme.accentColor'))
   applyCardFont()
+  // 先加载自定义字体再应用字体设置，避免刷新后回退到默认字体
+  loadCustomFonts().finally(() => applyFontSettings())
   window.addEventListener('classworks-pick-accent', pickAccentFromBackground)
 
   // 记录 PWA 版本并尝试保存本地快照（失败不影响使用）
@@ -428,6 +518,10 @@ onMounted(() => {
     const changedKey = event?.detail?.key
     if (!changedKey || changedKey.startsWith('background.')) {
       loadBgSettings()
+      if (isLiquid.value) refreshGlassWallpaper()
+    }
+    if (!changedKey || changedKey.startsWith('font.')) {
+      applyFontSettings()
     }
     if (!changedKey || changedKey === 'theme.mode' || changedKey === 'theme.style') {
       themeStyle.value = resolveTheme(getSetting('theme.style') || 'classic')
@@ -459,6 +553,7 @@ onMounted(() => {
 onUnmounted(() => {
   if (unwatchSettings) unwatchSettings()
   stopPerfMonitor()
+  disableGlassAutoApply()
   if (typeof document !== 'undefined') document.body.classList.remove('theme-liquid')
   if (typeof document !== 'undefined') document.body.classList.remove('energy-saving')
   if (typeof document !== 'undefined') document.body.classList.remove('theme-fluent')
@@ -1012,5 +1107,137 @@ body.theme-fluent .settings-page .v-card {
 body.theme-fluent .v-table {
   background: transparent !important;
 }
+
+/* ================= 真实 WebGL 液态玻璃（glassCompositor） ================= */
+.cw-glass-canvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: -2;
+  pointer-events: none;
+  display: block;
+}
+
+.cw-glass-mirror {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: -1;
+  display: block;
+}
+
+/* 浮层内的玻璃容器需要建立层叠上下文，玻璃画布才能落在内容之下 */
+.cw-glass-owner {
+  position: relative !important;
+  z-index: 0;
+  isolation: isolate;
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+body.theme-liquid.cw-webgl-glass .v-card:not(.glass-card),
+body.theme-liquid.cw-webgl-glass .v-list:not(.homework-list),
+body.theme-liquid.cw-webgl-glass .v-alert,
+body.theme-liquid.cw-webgl-glass .v-toolbar,
+body.theme-liquid.cw-webgl-glass .v-app-bar,
+body.theme-liquid.cw-webgl-glass .v-navigation-drawer,
+body.theme-liquid.cw-webgl-glass .time-card,
+body.theme-liquid.cw-webgl-glass .timetable-bar,
+body.theme-liquid.cw-webgl-glass .v-expansion-panel,
+body.theme-liquid.cw-webgl-glass .v-expansion-panel-title,
+body.theme-liquid.cw-webgl-glass .v-snackbar__wrapper,
+body.theme-liquid.cw-webgl-glass .v-tabs,
+body.theme-liquid.cw-webgl-glass .v-data-table,
+body.theme-liquid.cw-webgl-glass .v-overlay-container .v-card {
+  background: transparent !important;
+  background-image: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+}
+
+body.theme-liquid.cw-webgl-glass .v-chip,
+body.theme-liquid.cw-webgl-glass .v-field {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+}
+
+/* 玻璃控件内部保持透明，避免出现双重底色 */
+body.theme-liquid.cw-webgl-glass .v-card .v-card-title,
+body.theme-liquid.cw-webgl-glass .v-card .v-card-text,
+body.theme-liquid.cw-webgl-glass .v-card .v-card-actions,
+body.theme-liquid.cw-webgl-glass .v-list-item,
+body.theme-liquid.cw-webgl-glass .v-toolbar__content,
+body.theme-liquid.cw-webgl-glass .v-navigation-drawer .v-list {
+  background: transparent !important;
+}
+
+body.theme-liquid.cw-webgl-glass .v-overlay__scrim {
+  background: rgba(6, 10, 18, 0.28) !important;
+  backdrop-filter: none !important;
+}
+
+/* 浮层玻璃首帧未完成前的兜底底色，避免弹窗瞬间闪白 */
+body.theme-liquid .v-overlay-container .v-card {
+  background-color: rgba(16, 22, 34, 0.72);
+}
+
+/* 开关 / 选择框在玻璃主题下必须完全不透明，避免出现“白框”和半透明控件 */
+body.cw-webgl-glass .v-switch .v-switch__track,
+body.cw-webgl-glass .v-selection-control__input,
+body.cw-webgl-glass .v-checkbox .v-selection-control__input {
+  opacity: 1 !important;
+}
+
+body.cw-webgl-glass .v-switch .v-switch__thumb,
+body.cw-webgl-glass .v-selection-control__input > .v-icon {
+  opacity: 1 !important;
+}
+
+/* PWA 独立模式下去掉右侧页面滚动条 */
+@media (display-mode: standalone) {
+  html,
+  body {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  .v-application__wrap::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+}
+
+/* ================= 自定义文本字体 ================= */
+body.font-homework-custom .glass-card .homework-text,
+body.font-homework-custom .glass-card .homework-item,
+body.font-homework-custom .glass-card .homework-list .v-list-item-title,
+body.font-homework-custom .glass-card .v-card-text,
+body.font-homework-custom .homework-edit-dialog textarea,
+body.font-homework-custom .homework-edit-dialog input {
+  font-family: var(--cw-font-homework) !important;
+}
+
+body.font-timecard-custom .time-card,
+body.font-timecard-custom .time-card *,
+body.font-timecard-custom .fullscreen-time-card,
+body.font-timecard-custom .fullscreen-time-card * {
+  font-family: var(--cw-font-timecard) !important;
+}
+
+body.font-other-custom,
+body.font-other-custom .v-application {
+  font-family: var(--cw-font-other) !important;
+}
+
 
 </style>

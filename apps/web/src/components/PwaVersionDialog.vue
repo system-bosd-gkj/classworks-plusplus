@@ -105,9 +105,21 @@
           暂无版本记录
         </div>
 
-        <div class="d-flex align-center mt-4 mb-2">
+        <div class="d-flex align-center mt-4 mb-2 flex-wrap gap-2">
           <div class="text-subtitle-2">GitHub 历史版本</div>
+          <v-chip v-if="fastestMirror" color="success" size="x-small" variant="tonal">
+            最快镜像：{{ fastestMirror.name }} · {{ fastestMirror.latency }}ms
+          </v-chip>
           <v-spacer />
+          <v-btn
+            :loading="testingMirrors"
+            prepend-icon="mdi-speedometer"
+            size="small"
+            variant="text"
+            @click="measureMirrors(true)"
+          >
+            镜像测速
+          </v-btn>
           <v-btn
             :loading="loadingRemote"
             prepend-icon="mdi-cloud-refresh"
@@ -173,7 +185,7 @@
           </v-list-item>
         </v-list>
         <div v-else-if="!loadingRemote" class="text-caption text-medium-emphasis mb-2">
-          点击「获取列表」从 GitHub 读取历史版本（经公共镜像加速）。
+          点击「获取列表」从 GitHub 读取历史版本（自动使用 21 个公益镜像中最快的一个）。
         </div>
       </v-card-text>
       <v-card-actions>
@@ -200,6 +212,7 @@ import {
   getLtsVersion,
   fetchGithubReleases,
   downloadReleaseSnapshot,
+  getFastestMirror,
 } from '@/utils/pwaVersions'
 
 export default {
@@ -224,6 +237,8 @@ export default {
       downloadingVersion: '',
       remoteReleases: [],
       remoteError: '',
+      fastestMirror: null,
+      testingMirrors: false,
       snackbar: false,
       message: '',
       snackbarColor: 'info',
@@ -265,6 +280,16 @@ export default {
       this.history = await recordCurrentVersion()
       await this.refreshSnapshotMap()
       this.ltsVersion = getLtsVersion()
+      this.measureMirrors(false)
+    },
+    async measureMirrors(force = true) {
+      if (this.testingMirrors) return
+      this.testingMirrors = true
+      try {
+        this.fastestMirror = await getFastestMirror(force)
+      } finally {
+        this.testingMirrors = false
+      }
     },
     async refreshSnapshotMap() {
       const map = {}

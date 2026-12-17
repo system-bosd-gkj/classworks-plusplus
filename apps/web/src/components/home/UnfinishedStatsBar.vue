@@ -1,25 +1,54 @@
 <template>
-  <div v-if="ids.length" class="unfinished-bar mb-3">
-    <div class="d-flex align-center flex-wrap gap-2">
+  <div v-if="books.length" class="unfinished-cards mb-4">
+    <div class="d-flex align-center flex-wrap gap-2 mb-2">
       <v-icon color="warning" icon="mdi-clipboard-alert-outline" size="small" />
-      <span class="text-body-2 font-weight-medium">未完成作业 {{ ids.length }} 人</span>
-      <v-chip
-        v-for="id in ids"
-        :key="id"
-        closable
-        color="warning"
-        size="small"
-        variant="tonal"
-        @click:close="removeId(id)"
-      >
-        {{ id }}
-      </v-chip>
+      <span class="text-body-2 font-weight-medium">未完成作业</span>
+      <span class="text-caption text-medium-emphasis">{{ displayDate }}</span>
       <v-spacer />
-      <v-btn size="small" variant="text" @click="visible = true">管理</v-btn>
+      <v-btn size="small" variant="text" prepend-icon="mdi-plus" @click="openManager">
+        添加作业本
+      </v-btn>
+    </div>
+
+    <div class="unfinished-grid">
+      <div v-for="(book, bookIndex) in books" :key="`${book.name}-${bookIndex}`" class="unfinished-card">
+        <div class="d-flex align-center mb-2">
+          <span class="unfinished-card__name">{{ book.name }}</span>
+          <span class="unfinished-card__count">{{ book.ids.length }} 人</span>
+          <v-spacer />
+          <v-btn
+            icon="mdi-close"
+            size="x-small"
+            variant="text"
+            title="删除此作业本"
+            @click="removeBook(bookIndex)"
+          />
+        </div>
+        <div class="unfinished-card__ids">
+          <v-chip
+            v-for="id in book.ids"
+            :key="id"
+            closable
+            color="warning"
+            size="small"
+            variant="tonal"
+            @click:close="removeId(bookIndex, id)"
+          >
+            {{ id }}
+          </v-chip>
+          <input
+            v-model="book._input"
+            class="unfinished-card__input"
+            placeholder="输入学号，空格分隔"
+            @keydown.enter.prevent="appendIds(book)"
+            @blur="appendIds(book)"
+          />
+        </div>
+      </div>
     </div>
   </div>
 
-  <v-dialog v-model="visible" max-width="520">
+  <v-dialog v-model="visible" max-width="620">
     <v-card rounded="xl">
       <v-card-title class="d-flex align-center">
         <v-icon class="mr-2" color="warning"> mdi-clipboard-alert-outline </v-icon>
@@ -27,30 +56,61 @@
         <v-spacer />
         <v-btn icon="mdi-close" variant="text" @click="visible = false" />
       </v-card-title>
-      <v-card-subtitle>
-        {{ dateString }} · 共 {{ ids.length }} 人未完成
-      </v-card-subtitle>
+      <v-card-subtitle> {{ displayDate }} · 按作业本分别记录，仅保存在本机 </v-card-subtitle>
       <v-card-text>
-        <v-combobox
-          v-model="draft"
-          chips
-          closable-chips
-          density="comfortable"
-          hint="输入学号或姓名后回车；点击 chip 上的 × 可快速删除"
-          :item-title="itemTitle"
-          :items="students"
-          label="未完成学生"
-          multiple
-          persistent-hint
-          prepend-icon="mdi-account-multiple-remove-outline"
-          variant="outlined"
-        />
-        <div class="text-caption text-medium-emphasis mt-2">
-          数据只保存在本机，按日期分别记录；不会上传到服务器。
+        <div class="manager-form">
+          <v-text-field
+            v-model="draftName"
+            density="comfortable"
+            hide-details
+            label="作业本名称（如：数学作业本）"
+            prepend-inner-icon="mdi-book-outline"
+            variant="outlined"
+          />
+          <v-textarea
+            v-model="draftIds"
+            auto-grow
+            density="comfortable"
+            hide-details
+            label="未完成学号（空格 / 逗号 / 换行分隔，可一次粘贴多个）"
+            prepend-inner-icon="mdi-account-multiple-remove-outline"
+            rows="2"
+            variant="outlined"
+          />
+          <v-btn block color="primary" prepend-icon="mdi-plus" variant="flat" @click="addBook">
+            添加此卡片
+          </v-btn>
+        </div>
+
+        <v-divider class="my-4" />
+
+        <div v-if="!books.length" class="text-caption text-medium-emphasis">
+          还没有作业本，填写上方名称与学号后添加。
+        </div>
+        <div v-for="(book, bookIndex) in books" :key="`m-${book.name}-${bookIndex}`" class="manager-row">
+          <div class="d-flex align-center">
+            <span class="text-body-1 font-weight-medium">{{ book.name }}</span>
+            <span class="text-caption text-medium-emphasis ml-2">{{ book.ids.length }} 人</span>
+            <v-spacer />
+            <v-btn icon="mdi-delete-outline" size="small" variant="text" @click="removeBook(bookIndex)" />
+          </div>
+          <div class="d-flex flex-wrap gap-1 mt-1">
+            <v-chip
+              v-for="id in book.ids"
+              :key="id"
+              closable
+              color="warning"
+              size="small"
+              variant="tonal"
+              @click:close="removeId(bookIndex, id)"
+            >
+              {{ id }}
+            </v-chip>
+          </div>
         </div>
       </v-card-text>
       <v-card-actions>
-        <v-btn color="error" variant="text" @click="clearAll">清空</v-btn>
+        <v-btn color="error" variant="text" @click="clearAll">清空全部</v-btn>
         <v-spacer />
         <v-btn color="primary" variant="text" @click="visible = false">完成</v-btn>
       </v-card-actions>
@@ -60,6 +120,13 @@
 
 <script>
 const KEY_PREFIX = 'classworks-unfinished-'
+
+function parseIds(raw) {
+  return String(raw || '')
+    .split(/[\s,，、;；]+/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
 
 export default {
   name: 'UnfinishedStatsBar',
@@ -77,8 +144,9 @@ export default {
   emits: ['update:modelValue'],
   data() {
     return {
-      ids: [],
-      draft: [],
+      books: [],
+      draftName: '',
+      draftIds: '',
     }
   },
   computed: {
@@ -88,61 +156,173 @@ export default {
       },
       set(value) {
         this.$emit('update:modelValue', value)
-        if (value) this.draft = [...this.ids]
       },
     },
     storageKey() {
       return KEY_PREFIX + (this.dateString || 'unknown')
+    },
+    displayDate() {
+      const raw = String(this.dateString || '')
+      if (/^\d{8}$/.test(raw)) {
+        return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
+      }
+      return raw
     },
   },
   watch: {
     dateString() {
       this.load()
     },
-    draft(value) {
-      this.ids = (value || []).filter(Boolean)
-      this.save()
+    books: {
+      deep: true,
+      handler() {
+        this.save()
+      },
     },
   },
   mounted() {
     this.load()
   },
   methods: {
-    itemTitle(item) {
-      return typeof item === 'string' ? item : item?.name || String(item)
+    openManager() {
+      this.visible = true
+    },
+    normalizeBooks(raw) {
+      if (!Array.isArray(raw)) return []
+      // 兼容旧版：字符串数组视为一个未命名作业本
+      if (raw.length && typeof raw[0] === 'string') {
+        return raw.length ? [{ name: '未完成作业', ids: raw.filter(Boolean) }] : []
+      }
+      return raw
+        .filter((book) => book && typeof book === 'object')
+        .map((book) => ({
+          name: String(book.name || '未完成作业'),
+          ids: Array.isArray(book.ids) ? book.ids.map(String).filter(Boolean) : [],
+        }))
     },
     load() {
+      let books = []
       try {
         const raw = localStorage.getItem(this.storageKey)
-        const list = raw ? JSON.parse(raw) : []
-        this.ids = Array.isArray(list) ? list : []
+        books = this.normalizeBooks(raw ? JSON.parse(raw) : [])
       } catch {
-        this.ids = []
+        books = []
       }
-      this.draft = [...this.ids]
+      this.books = books
     },
     save() {
       try {
-        localStorage.setItem(this.storageKey, JSON.stringify(this.ids))
+        const plain = this.books.map((book) => ({
+          name: book.name,
+          ids: (book.ids || []).filter(Boolean),
+        }))
+        localStorage.setItem(this.storageKey, JSON.stringify(plain))
       } catch {
-        /* ignore */
+        /* ignore quota errors */
       }
     },
-    removeId(id) {
-      this.draft = this.draft.filter((item) => item !== id)
+    addBook() {
+      const name = this.draftName.trim()
+      const ids = parseIds(this.draftIds)
+      if (!name) {
+        this.$message?.warning?.('请填写作业本名称')
+        return
+      }
+      if (!ids.length) {
+        this.$message?.warning?.('请填写未完成学号')
+        return
+      }
+      this.books.push({ name, ids: [...new Set(ids)], _input: '' })
+      this.draftName = ''
+      this.draftIds = ''
+    },
+    removeBook(index) {
+      this.books.splice(index, 1)
+    },
+    removeId(bookIndex, id) {
+      const book = this.books[bookIndex]
+      if (!book) return
+      book.ids = book.ids.filter((item) => item !== id)
+      if (!book.ids.length) this.books.splice(bookIndex, 1)
+    },
+    appendIds(book) {
+      const ids = parseIds(book._input)
+      if (!ids.length) {
+        book._input = ''
+        return
+      }
+      book.ids = [...new Set([...(book.ids || []), ...ids])]
+      book._input = ''
     },
     clearAll() {
-      this.draft = []
+      this.books = []
     },
   },
 }
 </script>
 
 <style scoped>
-.unfinished-bar {
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: rgba(var(--v-theme-warning), 0.12);
-  border: 1px solid rgba(var(--v-theme-warning), 0.28);
+.unfinished-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+.unfinished-card {
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(var(--v-theme-warning), 0.1);
+  border: 1px solid rgba(var(--v-theme-warning), 0.26);
+}
+
+.unfinished-card__name {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.unfinished-card__count {
+  margin-left: 8px;
+  font-size: 0.95rem;
+  color: rgba(var(--v-theme-on-surface), 0.7);
+}
+
+.unfinished-card__ids {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 1rem;
+}
+
+.unfinished-card__input {
+  min-width: 110px;
+  flex: 1;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px dashed rgba(var(--v-theme-warning), 0.45);
+  border-radius: 8px;
+  background: transparent;
+  color: rgba(var(--v-theme-on-surface), 0.9);
+  font-size: 0.9rem;
+  outline: none;
+}
+
+.unfinished-card__input:focus {
+  border-color: rgb(var(--v-theme-warning));
+}
+
+.manager-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.manager-row {
+  padding: 8px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.16);
+}
+
+.manager-row:last-child {
+  border-bottom: none;
 }
 </style>

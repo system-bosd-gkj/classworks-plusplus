@@ -18,15 +18,30 @@
           label="课程"
           variant="outlined"
         />
-        <v-text-field
-          v-model="date"
-          class="mt-3"
-          density="comfortable"
-          label="显示日期"
-          :min="todayStr"
-          type="date"
-          variant="outlined"
-        />
+        <v-row class="mt-1" dense>
+          <v-col cols="12" sm="6">
+            <v-text-field
+              v-model="startDate"
+              density="comfortable"
+              label="起始日期"
+              :min="todayStr"
+              type="date"
+              variant="outlined"
+            />
+          </v-col>
+          <v-col cols="12" sm="6">
+            <v-text-field
+              v-model="endDate"
+              density="comfortable"
+              hint="只显示一天时与起始日期相同"
+              label="结束日期"
+              :min="startDate || todayStr"
+              persistent-hint
+              type="date"
+              variant="outlined"
+            />
+          </v-col>
+        </v-row>
         <v-textarea
           v-model="content"
           class="mt-3"
@@ -43,7 +58,7 @@
           <v-list class="rounded-xl" density="compact">
             <v-list-item v-for="task in upcoming" :key="task.id">
               <v-list-item-title>
-                {{ task.subject }} · {{ formatDate(task.date) }}
+                {{ task.subject }} · {{ formatRange(task) }}
               </v-list-item-title>
               <v-list-item-subtitle class="future-content">{{ task.content }}</v-list-item-subtitle>
               <template #append>
@@ -90,7 +105,8 @@ export default {
   data() {
     return {
       subject: '',
-      date: this.todayString(),
+      startDate: this.todayString(),
+      endDate: this.todayString(),
       content: '',
       tasks: [],
     }
@@ -108,13 +124,26 @@ export default {
       return this.todayString()
     },
     canSave() {
-      return Boolean(this.subject && this.date && this.content.trim())
+      return Boolean(
+        this.subject &&
+          this.startDate &&
+          this.endDate &&
+          normalizeDate(this.endDate) >= normalizeDate(this.startDate) &&
+          this.content.trim(),
+      )
     },
     upcoming() {
       const today = normalizeDate(this.todayStr)
       return this.tasks
-        .filter((task) => normalizeDate(task.date) >= today)
-        .sort((a, b) => normalizeDate(a.date).localeCompare(normalizeDate(b.date)))
+        .filter((task) => {
+          const end = normalizeDate(task.endDate || task.startDate || task.date)
+          return end >= today
+        })
+        .sort((a, b) => {
+          const aStart = normalizeDate(a.startDate || a.date)
+          const bStart = normalizeDate(b.startDate || b.date)
+          return aStart.localeCompare(bStart)
+        })
     },
   },
   watch: {
@@ -137,9 +166,21 @@ export default {
       if (raw.length !== 8) return value
       return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
     },
+    formatRange(task) {
+      const start = normalizeDate(task.startDate || task.date)
+      const end = normalizeDate(task.endDate || task.startDate || task.date)
+      if (!start) return ''
+      if (!end || end === start) return this.formatDate(start)
+      return `${this.formatDate(start)} ~ ${this.formatDate(end)}`
+    },
     save() {
       if (!this.canSave) return
-      addFutureHomework({ subject: this.subject, date: this.date, content: this.content })
+      addFutureHomework({
+        subject: this.subject,
+        startDate: this.startDate,
+        endDate: this.endDate,
+        content: this.content,
+      })
       this.tasks = loadFutureHomework()
       this.content = ''
       this.$emit('saved')

@@ -22,14 +22,12 @@ export const APP_VERSION =
     : 'dev'
 
 export const LATEST_CHANGELOG = [
-  '作业编辑新增「作业属性」面板：作业本 / 上交时间 / 课代表一键追加',
-  '新增课程表：默认课表、编辑、CSES 导入导出、ClassIsland 2 导入',
-  '顶部新增 ClassIsland 风格课程表浮窗（天气 / 倒计时 / 时钟）',
-  '主页新增「换课」，可仅调整当天课程',
-  '作业上交时间提醒：上课中红框，课程结束红色删除线',
-  '新增 Fluent Design 3 主题',
-  'PWA 支持版本查看、一键更新与回退旧版本',
-  '新增紧凑模式、PWA 启动缓存、一言离线缓存',
+  '新增正式 OOBE 引导：欢迎 → 存储方案（KV / 本地 / 分享码）→ 个性化 → 账号配置 → 主界面功能引导 → 安装与权限',
+  '动态背景支持 MP4 / MOV / WebM 视频（自动静音循环），本地视频存入 IndexedDB，GIF 继续按图片处理',
+  '课程表浮窗新增期末 / 高考倒计时（精确到秒），天气详情补充体感温度、湿度、风速、降雨概率与持续时长',
+  '作业卡片支持右键 / 长按菜单：管理卡片、作业历史记录（本地回收站）、删除此卡片',
+  '卡片管理支持拖动排序、拖到顶部删除、拖到右侧保持 2 秒移到明天',
+  '浮动工具栏默认 1 分钟自动收起并吸附左下角；一言默认使用手写字体',
 ]
 
 // 历史归档版本：只用于在版本列表中展示与对照，本机没有快照时不可回退
@@ -326,17 +324,129 @@ export async function restoreLatest() {
   }
 }
 
-// ---- GitHub 历史版本（经公共镜像加速） ----
+// ---- GitHub 历史版本（经公益镜像加速） ----
 export const GITHUB_REPO = 'system-bosd-gkj/classworks-plusplus'
 const GITHUB_API = `https://api.github.com/repos/${GITHUB_REPO}/releases`
-const GITHUB_MIRRORS = ['', 'https://gh-proxy.com/', 'https://ghfast.top/']
+
+/**
+ * 公益 GitHub 加速镜像列表（prefix 为空表示直连）。
+ * 启动时会并发探测延迟，自动使用最快的镜像下载历史版本安装包。
+ */
+export const GITHUB_MIRRORS = [
+  { name: '直连 GitHub', prefix: '' },
+  { name: 'ghfast', prefix: 'https://ghfast.top/' },
+  { name: 'gh-proxy', prefix: 'https://gh-proxy.com/' },
+  { name: 'ghproxy.net', prefix: 'https://ghproxy.net/' },
+  { name: 'ghproxy.cc', prefix: 'https://ghproxy.cc/' },
+  { name: 'gh.llkk.cc', prefix: 'https://gh.llkk.cc/' },
+  { name: 'moeyy', prefix: 'https://github.moeyy.xyz/' },
+  { name: 'ghps.cc', prefix: 'https://ghps.cc/' },
+  { name: 'gitproxy.click', prefix: 'https://gitproxy.click/' },
+  { name: 'gh-proxy.net', prefix: 'https://gh-proxy.net/' },
+  { name: 'gitmirror', prefix: 'https://hub.gitmirror.com/' },
+  { name: 'gh.api.99988866', prefix: 'https://gh.api.99988866.xyz/' },
+  { name: 'ghproxy.1888866', prefix: 'https://ghproxy.1888866.xyz/' },
+  { name: 'gh.6yit', prefix: 'https://gh.6yit.com/' },
+  { name: 'moran233', prefix: 'https://cdn.moran233.xyz/' },
+  { name: 'gh.jiasu.in', prefix: 'https://gh.jiasu.in/' },
+  { name: 'imciel', prefix: 'https://ghproxy.imciel.com/' },
+  { name: 'cooluc', prefix: 'https://gh.cooluc.com/' },
+  { name: 'ygxz', prefix: 'https://gh-proxy.ygxz.in/' },
+  { name: 'homeboyc', prefix: 'https://ghproxy.homeboyc.cn/' },
+  { name: 'ghproxy.monkeyray', prefix: 'https://ghproxy.monkeyray.net/' },
+]
+
+const MIRROR_SPEED_KEY = 'classworks-mirror-speed-v1'
+const MIRROR_SPEED_TTL = 10 * 60 * 1000
+const MIRROR_PROBE_URL = `https://raw.githubusercontent.com/${GITHUB_REPO}/main/package.json`
+
+let mirrorSpeedCache = null
+
+function readMirrorSpeedCache() {
+  if (mirrorSpeedCache) return mirrorSpeedCache
+  try {
+    const raw = localStorage.getItem(MIRROR_SPEED_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (parsed && Date.now() - parsed.time < MIRROR_SPEED_TTL && Array.isArray(parsed.list)) {
+      mirrorSpeedCache = parsed
+      return parsed
+    }
+  } catch {
+    /* ignore */
+  }
+  return null
+}
+
+function writeMirrorSpeedCache(list) {
+  mirrorSpeedCache = { time: Date.now(), list }
+  try {
+    localStorage.setItem(MIRROR_SPEED_KEY, JSON.stringify(mirrorSpeedCache))
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 单个镜像的延迟（毫秒），失败返回 null */
+async function probeMirror(mirror, timeout = 5000) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeout)
+  const started = performance.now()
+  try {
+    const response = await fetch(mirror.prefix + MIRROR_PROBE_URL, {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    const latency = Math.round(performance.now() - started)
+    if (!response.ok) return null
+    // 部分镜像会返回 200 的 HTML 错误页，用内容长度做一次粗筛
+    await response.text()
+    return latency
+  } catch {
+    return null
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 并发测速所有镜像，返回按延迟升序排列的结果。
+ * @param {boolean} force 是否忽略缓存重新测速
+ */
+export async function testMirrorLatency(force = false) {
+  if (!force) {
+    const cached = readMirrorSpeedCache()
+    if (cached && cached.list.length) return cached.list
+  }
+  const results = await Promise.all(
+    GITHUB_MIRRORS.map(async (mirror) => {
+      const latency = await probeMirror(mirror)
+      return { ...mirror, latency }
+    }),
+  )
+  // 可用的按延迟排序，不可用的放最后（仍作为兜底尝试）
+  const list = results.sort((a, b) => {
+    if (a.latency == null && b.latency == null) return 0
+    if (a.latency == null) return 1
+    if (b.latency == null) return -1
+    return a.latency - b.latency
+  })
+  writeMirrorSpeedCache(list)
+  return list
+}
+
+/** 最快的可用镜像（用于界面展示） */
+export async function getFastestMirror(force = false) {
+  const list = await testMirrorLatency(force)
+  return list.find((item) => item.latency != null) || null
+}
 
 async function fetchWithMirror(url, options = {}) {
+  const list = await testMirrorLatency()
   let lastError = null
-  for (const prefix of GITHUB_MIRRORS) {
+  for (const mirror of list) {
     try {
-      const response = await fetch(prefix + url, options)
-      if (response.ok) return response
+      const response = await fetch(mirror.prefix + url, options)
+      if (response.ok) return { response, mirror }
       lastError = new Error(`HTTP ${response.status}`)
     } catch (error) {
       lastError = error
@@ -347,7 +457,7 @@ async function fetchWithMirror(url, options = {}) {
 
 /** 读取 GitHub Release 列表（含安装包信息） */
 export async function fetchGithubReleases() {
-  const response = await fetchWithMirror(GITHUB_API, {
+  const { response } = await fetchWithMirror(GITHUB_API, {
     headers: { Accept: 'application/vnd.github+json' },
   })
   const list = await response.json()
@@ -449,10 +559,11 @@ export async function downloadReleaseSnapshot(release) {
     return { ok: false, message: '该版本没有提供 ZIP 安装包，无法下载' }
   }
   try {
-    const response = await fetchWithMirror(release.asset.url)
+    const { response, mirror } = await fetchWithMirror(release.asset.url)
     const buffer = await response.arrayBuffer()
     await writeZipToSnapshot(release.version, buffer)
-    return { ok: true, message: `已下载 ${release.version}，可点击「回退」应用` }
+    const via = mirror?.name ? `（经 ${mirror.name} 镜像）` : '（直连）'
+    return { ok: true, message: `已下载 ${release.version}${via}，可点击「回退」应用` }
   } catch (error) {
     return { ok: false, message: error.message || '下载安装包失败' }
   }

@@ -39,22 +39,6 @@
             />
             <v-btn
               v-ripple
-              title="缩小字体"
-              class="toolbar-btn"
-              icon="mdi-format-font-size-decrease"
-              variant="text"
-              @click="$emit('zoom', 'out')"
-            />
-            <v-btn
-              v-ripple
-              title="放大字体"
-              class="toolbar-btn"
-              icon="mdi-format-font-size-increase"
-              variant="text"
-              @click="$emit('zoom', 'up')"
-            />
-            <v-btn
-              v-ripple
               :title="compact ? '关闭紧凑模式' : '紧凑模式'"
               class="toolbar-btn"
               :color="compact ? 'primary' : undefined"
@@ -105,6 +89,33 @@
                   <v-list-item-subtitle>帧率 / 内存 / 长任务</v-list-item-subtitle>
                 </v-list-item>
                 <v-divider class="my-1" />
+                <div class="px-4 pt-2">
+                  <div class="d-flex align-center">
+                    <v-icon class="mr-2" icon="mdi-format-size" size="20" />
+                    <span class="text-body-2">字号</span>
+                    <v-spacer />
+                    <span class="text-caption text-medium-emphasis">{{ fontSize }} px</span>
+                    <v-switch
+                      class="ml-3"
+                      color="primary"
+                      density="compact"
+                      hide-details
+                      label="自动"
+                      :model-value="autoFont"
+                      @update:model-value="$emit('toggle-auto-font', $event)"
+                    />
+                  </div>
+                  <v-slider
+                    :disabled="autoFont"
+                    :max="48"
+                    :min="14"
+                    :model-value="fontSize"
+                    step="1"
+                    thumb-label
+                    @update:model-value="$emit('set-font-size', $event)"
+                  />
+                </div>
+                <v-divider class="my-1" />
                 <v-list-item @click="setHandwriting(!handwriting)">
                   <template #prepend>
                     <v-icon> mdi-fountain-pen-tip </v-icon>
@@ -122,6 +133,22 @@
                     />
                   </template>
                 </v-list-item>
+                <v-divider class="my-1" />
+                <div class="px-4 py-2">
+                  <div class="text-caption mb-2">文本字体</div>
+                  <v-select
+                    v-for="field in fontFields"
+                    :key="field.key"
+                    v-model="fontValues[field.key]"
+                    :items="fontOptions"
+                    :label="field.label"
+                    class="mb-2"
+                    density="compact"
+                    hide-details
+                    variant="outlined"
+                    @update:model-value="setFont(field.key, $event)"
+                  />
+                </div>
                 <v-divider class="my-1" />
                 <div class="px-3 py-2">
                   <div class="text-caption mb-2">强调色</div>
@@ -225,6 +252,7 @@
 <script>
 import GlassPanel from '@/components/glass/GlassPanel.vue'
 import { getSetting, setSetting, watchSettings } from '@/utils/settings'
+import { getFontOptions, loadCustomFonts, setFontSetting } from '@/utils/fonts'
 
 const POS_KEY = 'classworks-floating-toolbar-pos-v2'
 const AUTO_MINIMIZE_DELAY = 60 * 1000
@@ -261,6 +289,14 @@ export default {
       type: Boolean,
       default: false,
     },
+    fontSize: {
+      type: Number,
+      default: 28,
+    },
+    autoFont: {
+      type: Boolean,
+      default: false,
+    },
   },
   emits: [
     'set-theme',
@@ -272,6 +308,8 @@ export default {
     'next-day',
     'copy-to-today',
     'toggle-performance-monitor',
+    'set-font-size',
+    'toggle-auto-font',
   ],
   data() {
     return {
@@ -292,6 +330,17 @@ export default {
       rememberedPos: null,
       idleTimer: null,
       unwatchSettings: null,
+      fontOptions: getFontOptions(),
+      fontFields: [
+        { key: 'font.homework', label: '作业文本' },
+        { key: 'font.timecard', label: '时间卡片' },
+        { key: 'font.other', label: '其他文本' },
+      ],
+      fontValues: {
+        'font.homework': getSetting('font.homework'),
+        'font.timecard': getSetting('font.timecard'),
+        'font.other': getSetting('font.other'),
+      },
     }
   },
   computed: {
@@ -346,6 +395,9 @@ export default {
       else this.clearIdleTimer()
     })
     this.startIdleTimer()
+    loadCustomFonts().then(() => {
+      this.fontOptions = getFontOptions()
+    })
   },
   beforeUnmount() {
     this.clearIdleTimer()
@@ -384,8 +436,8 @@ export default {
       this.rememberedPos = { x: this.pos.x, y: this.pos.y }
       this.autoMinimized = true
       this.collapsed = true
-      // 收起后吸附到屏幕左端，纵向保持原位
-      this.pos = { x: 0, y: this.clampPosition(0, this.pos.y).y }
+      // 收起后吸附到左下角，避免遮挡主界面内容
+      this.pos = { x: 0, y: Math.max(0, window.innerHeight - 48) }
     },
     restoreAfterAutoMinimize() {
       if (!this.autoMinimized) return
@@ -407,6 +459,10 @@ export default {
     setHandwriting(value) {
       this.handwriting = value === true
       setSetting('hitokoto.handwriting', this.handwriting)
+    },
+    setFont(key, value) {
+      this.fontValues[key] = value
+      setFontSetting(key, value)
     },
     pickAccent() {
       window.dispatchEvent(new CustomEvent('classworks-pick-accent'))
@@ -727,5 +783,11 @@ export default {
     border: 1px solid rgba(255, 255, 255, 0.1);
     color: white !important;
   }
+}
+
+/* 主题面板加大，避免字号 / 字体选择过于局促 */
+.theme-menu {
+  min-width: 340px;
+  max-width: min(420px, 92vw);
 }
 </style>

@@ -1,144 +1,107 @@
 <template>
-  <div class="d-flex flex-wrap align-center mt-4">
+  <div class="d-flex flex-wrap align-center mt-4 home-actions">
     <v-btn
-      v-if="!synced"
-      :loading="loadingUpload"
+      v-for="action in frequentActions"
+      :key="action.id"
+      :color="action.color"
+      :loading="action.id === 'upload' && loadingUpload"
+      :prepend-icon="action.icon"
       class="ml-2"
-      color="error"
-      size="large"
       rounded="xl"
-      @click="$emit('upload')"
-    >
-      上传
-    </v-btn>
-    <v-btn v-else color="success" size="large" rounded="xl" @click="$emit('show-sync-message')">
-      同步完成 </v-btn
-    ><v-menu v-if="showUafTransferButton" location="bottom end">
-      <template #activator="{ props: menuProps }">
-        <v-btn
-          v-bind="menuProps"
-          :disabled="uafTransferLoading"
-          :loading="uafTransferLoading"
-          class="ml-2"
-          color="indigo"
-          size="large"
-          rounded="xl"
-        >
-          <v-icon icon="mdi-swap-vertical-bold" />
-        </v-btn>
-      </template>
-      <v-list density="comfortable">
-        <v-list-item
-          prepend-icon="mdi-file-export-outline"
-          title="导出 UAF"
-          @click="$emit('open-uaf-export')"
-        />
-        <v-list-item
-          prepend-icon="mdi-file-import-outline"
-          title="导入 UAF"
-          @click="$emit('open-uaf-import')"
-        />
-      </v-list>
-    </v-menu>
-    <v-btn
-      v-if="showFullscreenButton"
-      :color="isFullscreen ? 'blue-grey' : 'blue'"
-      :prepend-icon="isFullscreen ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'"
-      rounded="xl"
-      class="ml-2"
       size="large"
-      @click="$emit('toggle-fullscreen')"
+      @click="run(action)"
     >
-      {{ isFullscreen ? '退出全屏' : '全屏' }}
+      {{ action.title }}
     </v-btn>
-    <v-btn
-      v-if="showRandomPickerButton"
-      append-icon="mdi-dice-multiple"
-      class="ml-2"
-      color="amber"
-      prepend-icon="mdi-account-question"
-      size="large"
-      @click="$emit('open-random-picker')"
-    >
-      随机点名
-    </v-btn>
-
-    <v-btn
-      v-if="showExamScheduleButton"
-      prepend-icon="mdi-calendar-check"
-      size="large"
-      class="ml-2"
-      color="green"
-      @click="$emit('add-exam-card')"
-    >
-      考试看板
-    </v-btn>
-
-    <v-btn
-      v-if="showListCardButton"
-      class="ml-2"
-      color="primary-darken-1"
-      prepend-icon="mdi-list-box"
-      size="large"
-      @click="$router.push('/list')"
-    >
-      列表
-    </v-btn>
-
-    <v-btn
-      v-if="showFutureHomeworkButton"
-      class="ml-2"
-      color="deep-purple-darken-1"
-      prepend-icon="mdi-calendar-plus"
-      size="large"
-      @click="$emit('open-future-homework')"
-    >
-      布置未来作业
-    </v-btn>
-
-    <v-btn
-      v-if="showChangeLessonButton"
-      class="ml-2"
-      color="cyan-darken-2"
-      prepend-icon="mdi-calendar-refresh"
-      size="large"
-      @click="$emit('open-change-lessons')"
-    >
-      换课
-    </v-btn>
-
-    <v-btn
-      v-if="showUnfinishedStatsButton"
-      class="ml-2"
-      color="orange-darken-2"
-      prepend-icon="mdi-clipboard-alert-outline"
-      size="large"
-      @click="$emit('open-unfinished-stats')"
-    >
-      未完成统计
-    </v-btn>
-
     <v-btn
       class="ml-2"
       color="blue-grey"
-      prepend-icon="mdi-update"
+      prepend-icon="mdi-dots-grid"
+      rounded="xl"
       size="large"
-      @click="$emit('open-pwa')"
+      @click="openMore"
     >
-      PWA 版本
-    </v-btn>
-
-    <v-btn
-      v-if="showTestCardButton"
-      class="ml-2"
-      color="purple"
-      prepend-icon="mdi-test-tube"
-      size="large"
-      @click="$emit('add-test-card')"
-    >
-      添加测试卡片
+      更多
     </v-btn>
   </div>
+
+  <!-- 更多：Mac 启动台式图标网格，支持滚轮 / 触摸滑动翻页 -->
+  <v-dialog v-model="moreOpen" fullscreen transition="fade-transition">
+    <div
+      class="launchpad"
+      @wheel.prevent="onWheel"
+      @pointerdown="onPointerDown"
+      @pointerup="onPointerUp"
+      @pointercancel="onPointerUp"
+    >
+      <div class="launchpad__head">
+        <div class="launchpad__title">全部功能</div>
+        <div class="launchpad__hint">滚轮或左右滑动翻页 · 按使用次数排序</div>
+        <v-spacer />
+        <v-btn icon="mdi-close" size="large" variant="text" @click="moreOpen = false" />
+      </div>
+
+      <div class="launchpad__viewport">
+        <div
+          v-for="(pageItems, pageIndex) in pages"
+          v-show="pageIndex === page"
+          :key="pageIndex"
+          class="launchpad__grid"
+        >
+          <button
+            v-for="action in pageItems"
+            :key="action.id"
+            class="launchpad__item"
+            :class="{ 'launchpad__item--disabled': action.disabled }"
+            type="button"
+            @click="run(action)"
+          >
+            <span class="launchpad__icon">
+              <v-icon :class="`text-${action.color}`" :icon="action.icon" size="32" />
+            </span>
+            <span class="launchpad__label">{{ action.title }}</span>
+            <span v-if="usage[action.id]" class="launchpad__usage">{{ usage[action.id] }} 次</span>
+          </button>
+        </div>
+      </div>
+
+      <div v-if="pages.length > 1" class="launchpad__dots">
+        <button
+          v-for="(_, pageIndex) in pages"
+          :key="pageIndex"
+          class="launchpad__dot"
+          :class="{ 'launchpad__dot--active': pageIndex === page }"
+          type="button"
+          @click="page = pageIndex"
+        />
+      </div>
+    </div>
+  </v-dialog>
+
+  <v-dialog v-model="helpOpen" max-width="620" scrollable>
+    <v-card rounded="xl">
+      <v-card-title class="d-flex align-center">
+        <v-icon class="mr-2" color="primary"> mdi-help-circle-outline </v-icon>
+        使用帮助
+        <v-spacer />
+        <v-btn icon="mdi-close" variant="text" @click="helpOpen = false" />
+      </v-card-title>
+      <v-card-text class="text-body-2 help-body">
+        <p><b>编辑作业</b>：点击科目卡片，按行输入作业内容；回车换行，保存后自动同步。</p>
+        <p><b>同步</b>：底部「上传」把本机修改同步到云端；显示「同步完成」表示已是最新。</p>
+        <p><b>更多</b>：点击「更多」打开启动台，滚轮或左右滑动可翻页。</p>
+        <p><b>未完成统计</b>：在「更多 → 未完成统计」中按作业本添加，学号用空格分隔。</p>
+        <p><b>导出</b>：在启动台中选择导出 CSV / TXT / PNG，导出当前日期的作业。</p>
+        <p><b>外观</b>：右下角悬浮工具栏可切换主题、字号、字体与强调色。</p>
+        <p><b>快捷键</b>：F11 全屏；桌面版 F12 打开开发者工具。</p>
+        <p><b>数据</b>：本机缓存保存在浏览器/桌面版数据目录中，卸载程序不会删除作业数据。</p>
+      </v-card-text>
+      <v-card-actions>
+        <v-spacer />
+        <v-btn color="primary" variant="text" @click="helpOpen = false">知道了</v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
 
   <v-card
     v-if="showAntiScreenBurnCard"
@@ -160,6 +123,19 @@
 </template>
 
 <script>
+const USAGE_KEY = 'classworks-home-action-usage'
+const FREQUENT_COUNT = 4
+
+function readUsage() {
+  try {
+    const raw = localStorage.getItem(USAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
 export default {
   name: 'HomeActions',
   props: {
@@ -194,6 +170,404 @@ export default {
     'open-pwa',
     'open-unfinished-stats',
     'open-future-homework',
+    'export-board',
   ],
+  data() {
+    return {
+      moreOpen: false,
+      helpOpen: false,
+      usage: readUsage(),
+      page: 0,
+      pageSize: 18,
+      wheelLockUntil: 0,
+      pointerStartX: 0,
+      pointerStartY: 0,
+      pointerActive: false,
+    }
+  },
+  computed: {
+    allActions() {
+      const list = [
+        this.synced
+          ? {
+              id: 'upload',
+              title: '同步完成',
+              icon: 'mdi-cloud-check',
+              color: 'success',
+              run: () => this.$emit('show-sync-message'),
+            }
+          : {
+              id: 'upload',
+              title: '上传',
+              icon: 'mdi-cloud-upload',
+              color: 'error',
+              run: () => this.$emit('upload'),
+            },
+      ]
+      if (this.showFullscreenButton) {
+        list.push({
+          id: 'fullscreen',
+          title: this.isFullscreen ? '退出全屏' : '全屏',
+          icon: this.isFullscreen ? 'mdi-fullscreen-exit' : 'mdi-fullscreen',
+          color: 'blue',
+          run: () => this.$emit('toggle-fullscreen'),
+        })
+      }
+      if (this.showRandomPickerButton) {
+        list.push({
+          id: 'random-picker',
+          title: '随机点名',
+          icon: 'mdi-account-question',
+          color: 'amber',
+          run: () => this.$emit('open-random-picker'),
+        })
+      }
+      if (this.showExamScheduleButton) {
+        list.push({
+          id: 'exam-schedule',
+          title: '考试看板',
+          icon: 'mdi-calendar-check',
+          color: 'green',
+          run: () => this.$emit('add-exam-card'),
+        })
+      }
+      if (this.showListCardButton) {
+        list.push({
+          id: 'list',
+          title: '列表',
+          icon: 'mdi-list-box',
+          color: 'primary-darken-1',
+          run: () => this.$router.push('/list'),
+        })
+      }
+      if (this.showFutureHomeworkButton) {
+        list.push({
+          id: 'future-homework',
+          title: '布置未来作业',
+          icon: 'mdi-calendar-plus',
+          color: 'deep-purple-darken-1',
+          run: () => this.$emit('open-future-homework'),
+        })
+      }
+      if (this.showChangeLessonButton) {
+        list.push({
+          id: 'change-lesson',
+          title: '换课',
+          icon: 'mdi-calendar-refresh',
+          color: 'cyan-darken-2',
+          run: () => this.$emit('open-change-lessons'),
+        })
+      }
+      if (this.showUnfinishedStatsButton) {
+        list.push({
+          id: 'unfinished-stats',
+          title: '未完成统计',
+          icon: 'mdi-clipboard-alert-outline',
+          color: 'orange-darken-2',
+          run: () => this.$emit('open-unfinished-stats'),
+        })
+      }
+      if (this.showUafTransferButton) {
+        list.push({
+          id: 'uaf-export',
+          title: '导出 UAF',
+          icon: 'mdi-file-export-outline',
+          color: 'indigo',
+          disabled: this.uafTransferLoading,
+          run: () => this.$emit('open-uaf-export'),
+        })
+        list.push({
+          id: 'uaf-import',
+          title: '导入 UAF',
+          icon: 'mdi-file-import-outline',
+          color: 'indigo',
+          disabled: this.uafTransferLoading,
+          run: () => this.$emit('open-uaf-import'),
+        })
+      }
+      list.push(
+        {
+          id: 'export-csv',
+          title: '导出 CSV',
+          icon: 'mdi-file-delimited-outline',
+          color: 'teal-darken-1',
+          run: () => this.$emit('export-board', 'csv'),
+        },
+        {
+          id: 'export-txt',
+          title: '导出 TXT',
+          icon: 'mdi-file-document-outline',
+          color: 'teal',
+          run: () => this.$emit('export-board', 'txt'),
+        },
+        {
+          id: 'export-png',
+          title: '导出 PNG',
+          icon: 'mdi-file-image-outline',
+          color: 'teal-lighten-1',
+          run: () => this.$emit('export-board', 'png'),
+        },
+      )
+      list.push({
+        id: 'pwa',
+        title: 'PWA 版本',
+        icon: 'mdi-update',
+        color: 'blue-grey',
+        run: () => this.$emit('open-pwa'),
+      })
+      if (this.showTestCardButton) {
+        list.push({
+          id: 'test-card',
+          title: '测试卡片',
+          icon: 'mdi-test-tube',
+          color: 'purple',
+          run: () => this.$emit('add-test-card'),
+        })
+      }
+      list.push({
+        id: 'help',
+        title: '帮助',
+        icon: 'mdi-help-circle-outline',
+        color: 'grey-darken-1',
+        run: () => {
+          this.helpOpen = true
+        },
+      })
+      return list
+    },
+    sortedActions() {
+      const indexOf = new Map(this.allActions.map((action, index) => [action.id, index]))
+      return [...this.allActions].sort((a, b) => {
+        const diff = (this.usage[b.id] || 0) - (this.usage[a.id] || 0)
+        return diff === 0 ? indexOf.get(a.id) - indexOf.get(b.id) : diff
+      })
+    },
+    frequentActions() {
+      // 从未点过时按默认顺序展示前 4 个
+      return this.sortedActions.slice(0, FREQUENT_COUNT)
+    },
+    pages() {
+      const size = Math.max(1, this.pageSize)
+      const result = []
+      for (let index = 0; index < this.sortedActions.length; index += size) {
+        result.push(this.sortedActions.slice(index, index + size))
+      }
+      return result.length ? result : [[]]
+    },
+  },
+  watch: {
+    moreOpen(value) {
+      if (value) {
+        this.page = 0
+        this.$nextTick(() => {
+          this.updatePageSize()
+          // 弹窗过渡结束后网格尺寸才稳定，再测量一次
+          setTimeout(() => this.updatePageSize(), 320)
+        })
+      }
+    },
+  },
+  mounted() {
+    this.updatePageSize()
+    window.addEventListener('resize', this.updatePageSize)
+  },
+  beforeUnmount() {
+    window.removeEventListener('resize', this.updatePageSize)
+  },
+  methods: {
+    updatePageSize() {
+      const width = window.innerWidth || 1280
+      const height = window.innerHeight || 800
+      // 与 CSS 网格 minmax(128px) + 间距对齐；打开时优先用真实网格尺寸测量
+      const grid = this.moreOpen ? this.$el?.querySelector?.('.launchpad__grid') : null
+      const gridWidth = grid?.clientWidth || width - 80
+      const gridHeight = grid?.clientHeight || height - 170
+      const columns = Math.max(3, Math.min(10, Math.floor((gridWidth + 8) / 136)))
+      const rows = Math.max(2, Math.min(5, Math.floor((gridHeight + 10) / 142)))
+      this.pageSize = columns * rows
+      if (this.page >= this.pages.length) this.page = 0
+    },
+    openMore() {
+      this.moreOpen = true
+    },
+    flip(delta) {
+      const next = this.page + delta
+      if (next < 0 || next >= this.pages.length) return
+      this.page = next
+    },
+    onWheel(event) {
+      if (this.pages.length <= 1) return
+      const now = Date.now()
+      if (now < this.wheelLockUntil) return
+      const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY
+      if (Math.abs(delta) < 12) return
+      this.wheelLockUntil = now + 420
+      this.flip(delta > 0 ? 1 : -1)
+    },
+    onPointerDown(event) {
+      this.pointerActive = true
+      this.pointerStartX = event.clientX
+      this.pointerStartY = event.clientY
+    },
+    onPointerUp(event) {
+      if (!this.pointerActive) return
+      this.pointerActive = false
+      const dx = event.clientX - this.pointerStartX
+      const dy = event.clientY - this.pointerStartY
+      if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy)) return
+      this.flip(dx < 0 ? 1 : -1)
+    },
+    recordUsage(id) {
+      this.usage = { ...this.usage, [id]: (this.usage[id] || 0) + 1 }
+      try {
+        localStorage.setItem(USAGE_KEY, JSON.stringify(this.usage))
+      } catch {
+        /* 忽略配额错误 */
+      }
+    },
+    run(action) {
+      if (!action || action.disabled) return
+      this.recordUsage(action.id)
+      this.moreOpen = false
+      action.run()
+    },
+  },
 }
 </script>
+
+<style scoped>
+.launchpad {
+  height: 100vh;
+  width: 100vw;
+  padding: 22px 40px 18px;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(120% 90% at 20% 0%, rgba(76, 194, 255, 0.16), transparent 55%),
+    radial-gradient(90% 80% at 100% 100%, rgba(0, 103, 192, 0.22), transparent 60%),
+    rgba(14, 18, 26, 0.82);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  color: #f3f6fb;
+  user-select: none;
+  touch-action: pan-y;
+}
+
+.launchpad__head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.launchpad__title {
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.launchpad__hint {
+  font-size: 0.85rem;
+  color: rgba(233, 241, 255, 0.6);
+}
+
+.launchpad__viewport {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: flex-start;
+  overflow: hidden;
+}
+
+.launchpad__grid {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  grid-auto-rows: 132px;
+  gap: 10px 8px;
+  align-content: start;
+  justify-items: center;
+  padding: 8px 0;
+  overflow: hidden;
+}
+
+.launchpad__item {
+  width: 100%;
+  padding: 10px 6px;
+  border: none;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  transition:
+    background 0.18s ease,
+    transform 0.18s ease;
+}
+
+.launchpad__item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  transform: translateY(-2px);
+}
+
+.launchpad__item--disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.launchpad__icon {
+  width: 64px;
+  height: 64px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 8px 18px rgba(0, 0, 0, 0.32);
+}
+
+.launchpad__label {
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.launchpad__usage {
+  font-size: 0.7rem;
+  color: rgba(233, 241, 255, 0.55);
+}
+
+.launchpad__dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  padding-top: 10px;
+}
+
+.launchpad__dot {
+  width: 8px;
+  height: 8px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  cursor: pointer;
+  padding: 0;
+}
+
+.launchpad__dot--active {
+  background: #4cc2ff;
+  transform: scale(1.25);
+}
+
+.help-body p {
+  margin: 0 0 10px;
+}
+</style>

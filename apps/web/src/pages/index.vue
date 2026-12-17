@@ -52,6 +52,7 @@
   </v-app-bar>
   <!-- 初始化选择卡片，仅在首页且需要授权时显示；不影响顶栏 -->
   <init-service-chooser v-if="shouldShowInit" :preconfig="preconfigData" @done="settingsTick++" />
+  <oobe-wizard v-if="oobeVisible" @done="handleOobeDone" />
 
   <!-- 学生姓名管理组件 -->
   <StudentNameManager
@@ -163,6 +164,9 @@
         @open-attendance="setAttendanceArea"
         @disabled-click="handleDisabledClick"
         @open-exam-detail="openExamDetail"
+        @delete-card="handleDeleteCard"
+        @move-card-tomorrow="handleMoveCardTomorrow"
+        @restore-card="handleRestoreCard"
       />
 
       <home-actions
@@ -191,6 +195,7 @@
         @open-pwa="pwaDialog = true"
         @open-unfinished-stats="state.showUnfinishedStats = true"
         @open-future-homework="futureHomeworkDialog = true"
+        @export-board="handleExportBoard"
       />
 
       <unfinished-stats-bar
@@ -302,8 +307,12 @@
     :unread-count="unreadCount"
     :theme-style="themeStyle"
     :compact="state.compactMode"
+    :font-size="state.fontSize"
+    :auto-font="autoFont"
     @refresh="downloadData"
     @zoom="zoom"
+    @set-font-size="setFontSize"
+    @toggle-auto-font="toggleAutoFont"
     @toggle-compact="toggleCompact"
     @set-theme="setThemeStyle"
     @open-messages="$refs.messageLog.drawer = true"
@@ -545,6 +554,10 @@ const InitServiceChooser = defineAsyncComponent({
   loadingComponent: AsyncLoadingPlaceholder,
   delay: 200,
 })
+const OobeWizard = defineAsyncComponent({
+  loader: () => import('@/components/onboarding/OobeWizard.vue'),
+  delay: 0,
+})
 const StudentNameManager = defineAsyncComponent({
   loader: () => import('@/components/StudentNameManager.vue'),
   delay: 200,
@@ -577,7 +590,8 @@ const ExamConfigEditor = defineAsyncComponent({
 })
 import dataProvider, { syncManager } from '@/utils/dataProvider'
 import { clearAllCacheEntries } from '@/utils/cacheManager'
-import { getFutureHomeworkFor } from '@/utils/futureHomework'
+import { addFutureHomework, getFutureHomeworkFor } from '@/utils/futureHomework'
+import { exportBoardCsv, exportBoardPng, exportBoardTxt } from '@/utils/boardExport'
 import { useExamStore } from '@/stores/examStore'
 import { getSetting, watchSettings, setSetting, settingsDefinitions } from '@/utils/settings'
 
@@ -611,6 +625,7 @@ export default {
     FloatingICP,
     HomeworkEditDialog,
     InitServiceChooser,
+    OobeWizard,
     ChatWidget,
     StudentNameManager,
     UrgentTestDialog,
@@ -707,6 +722,7 @@ export default {
         performanceMonitorOpen: false,
         showUnfinishedStats: false,
         lastAccountIdentity: '',
+        oobeVisible: false,
       },
       loading: {
         download: false,
@@ -748,6 +764,9 @@ export default {
           : 'classic',
       timetableEnabled: getSetting('timetable.enabled') !== false,
       changeLessonDialog: false,
+      autoFont: getSetting('font.auto') === true,
+      autoFontTimer: null,
+      autoFontResizeHandler: null,
       pwaDialog: false,
       isChatOpen: false,
       highlightedCards: {}, // 记录哪些卡片需要高亮
@@ -1068,7 +1087,7 @@ export default {
       const onHome = this.$route?.path === '/'
       // 依赖 settingsTick 使其在设置变更时重新计算
       void this.settingsTick
-      return onHome && isKv && (!token || token === '')
+      return onHome && isKv && (!token || token === '') && !this.oobeVisible
     },
     // 是否显示紧急通知测试按钮（仅教师和课堂令牌）
     hasExamCard() {
@@ -1129,6 +1148,7 @@ export default {
   created() {
     // 尽早解析预配 query，避免异步 InitServiceChooser 挂载时还读到空数据
     this.parsePreconfigData()
+    this.oobeVisible = this.shouldShowOobeNow()
     this.debouncedUpload = debounce(this.uploadData, 2000)
     this.debouncedAttendanceSave = debounce(async () => {
       if (this.autoSave) {
@@ -1226,6 +1246,11 @@ export default {
 
       // 加载常驻通知
       this.loadPersistentNotifications()
+
+      // 自动字号：初始化后按可用高度选择最大字号
+      this.autoFontResizeHandler = () => this.scheduleAutoFont()
+      window.addEventListener('resize', this.autoFontResizeHandler)
+      this.scheduleAutoFont()
     } catch (err) {
       console.error('初始化失败:', err)
       this.showError('初始化失败，请刷新页面重试')
@@ -1248,6 +1273,11 @@ export default {
 
     window.removeEventListener('hashchange', this.checkHashForRandomPicker)
     window.removeEventListener('online', this.handleOnlineReload)
+    if (this.autoFontResizeHandler) {
+      window.removeEventListener('resize', this.autoFontResizeHandler)
+      this.autoFontResizeHandler = null
+    }
+    if (this.autoFontTimer) clearTimeout(this.autoFontTimer)
 
     // 退出设备房间并清理监听
     try {
@@ -1808,6 +1838,26 @@ export default {
       this.$message.success('数据已同步', '数据已完成与服务器同步')
     },
 
+    async handleExportBoard(format) {
+      try {
+        const items = this.sortedItems
+        const dateString = this.state.dateString
+        if (format === 'csv') {
+          const count = exportBoardCsv(items, dateString)
+          this.$message.success('已导出 CSV', `${count} 个科目的作业`)
+        } else if (format === 'txt') {
+          const count = exportBoardTxt(items, dateString)
+          this.$message.success('已导出 TXT', `${count} 个科目的作业`)
+        } else if (format === 'png') {
+          await exportBoardPng(items, dateString)
+          this.$message.success('已导出图片', 'PNG 图片已开始下载')
+        }
+      } catch (error) {
+        console.error('导出作业失败', error)
+        this.$message.error('导出失败', error.message || '请稍后重试')
+      }
+    },
+
     async openDialog(subject) {
       // 检查编辑权限
       if (this.isEditingDisabled) {
@@ -1919,6 +1969,71 @@ export default {
       this.futureHomeworkRev += 1
     },
 
+    // 正式 OOBE：仅在首次使用、未完成过引导且没有授权信息时出现
+    shouldShowOobeNow() {
+      try {
+        if (localStorage.getItem('classworks-oobe-completed-v1')) return false
+      } catch {
+        return false
+      }
+      if (this.$route?.path !== '/') return false
+      const token = getSetting('server.kvToken')
+      const provider = getSetting('server.provider')
+      // 已授权或已选择本地模式的老用户不打断
+      if (token || provider === 'kv-local') return false
+      return true
+    },
+
+    handleOobeDone() {
+      this.oobeVisible = false
+      this.settingsTick++
+    },
+
+    // 作业卡片右键菜单：删除此卡片（内容清空，可在本地历史记录中找回）
+    async handleDeleteCard({ key }) {
+      const card = this.state.boardData.homework[key]
+      if (!card) return
+      if (key.startsWith('custom-')) {
+        delete this.state.boardData.homework[key]
+      } else {
+        this.state.boardData.homework[key] = { ...card, content: '' }
+      }
+      this.state.synced = false
+      if (this.autoSave) await this.trySave(true)
+      this.$message?.success('已删除卡片', '可在「作业历史记录」中找回')
+    },
+
+    // 卡片管理：向右拖动保持数秒 → 把今天的内容移到明天
+    async handleMoveCardTomorrow({ key }) {
+      const card = this.state.boardData.homework[key]
+      if (!card) return
+      const content = String(card.content || '')
+      if (!content.trim()) return
+      const base = this.state.selectedDateObj ? new Date(this.state.selectedDateObj) : new Date()
+      base.setDate(base.getDate() + 1)
+      addFutureHomework({ subject: key, date: this.formatDate(base), content })
+      if (key.startsWith('custom-')) {
+        delete this.state.boardData.homework[key]
+      } else {
+        this.state.boardData.homework[key] = { ...card, content: '' }
+      }
+      this.state.synced = false
+      if (this.autoSave) await this.trySave(true)
+      this.futureHomeworkRev += 1
+      this.$message?.success('已移到明天')
+    },
+
+    // 从本地历史记录恢复作业内容
+    async handleRestoreCard({ subject, content }) {
+      if (!subject || !content) return
+      const existing = this.state.boardData.homework[subject]
+      const merged = [existing?.content, content].filter((line) => line && line.trim()).join('\n')
+      this.state.boardData.homework[subject] = { ...(existing || {}), content: merged }
+      this.state.synced = false
+      if (this.autoSave) await this.trySave(true)
+      this.$message?.success('已恢复作业内容')
+    },
+
     toggleCompact() {
       this.state.compactMode = !this.state.compactMode
       setSetting('layout.compact', this.state.compactMode)
@@ -1935,6 +2050,51 @@ export default {
         'font-size': `${this.state.fontSize}px`,
       }
       setSetting('font.size', this.state.fontSize)
+    },
+
+    setFontSize(value) {
+      const size = clampFontSize(Number(value))
+      if (!Number.isFinite(size)) return
+      this.state.fontSize = size
+      this.state.contentStyle = { 'font-size': `${size}px` }
+      setSetting('font.size', size)
+    },
+
+    toggleAutoFont(value) {
+      this.autoFont = value === true
+      setSetting('font.auto', this.autoFont)
+      if (this.autoFont) this.scheduleAutoFont()
+    },
+
+    scheduleAutoFont() {
+      if (!this.autoFont) return
+      if (this.autoFontTimer) clearTimeout(this.autoFontTimer)
+      this.autoFontTimer = setTimeout(() => {
+        this.fitFontSize()
+      }, 250)
+    },
+
+    async fitFontSize() {
+      if (!this.autoFont) return
+      let low = FONT_SIZE_MIN
+      let high = FONT_SIZE_MAX
+      let best = FONT_SIZE_MIN
+      for (let i = 0; i < 7 && low <= high; i++) {
+        const mid = Math.round((low + high) / 2)
+        this.state.fontSize = mid
+        this.state.contentStyle = { 'font-size': `${mid}px` }
+        await this.$nextTick()
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        const fits = document.documentElement.scrollHeight <= window.innerHeight + 4
+        if (fits) {
+          best = mid
+          low = mid + 1
+        } else {
+          high = mid - 1
+        }
+      }
+      this.state.fontSize = best
+      this.state.contentStyle = { 'font-size': `${best}px` }
     },
 
     updateBackendUrl() {

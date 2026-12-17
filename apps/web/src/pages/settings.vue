@@ -10,7 +10,18 @@
 
     <v-container fluid>
       <v-navigation-drawer v-model="drawer" :permanent="!isMobile" :temporary="isMobile">
-        <v-list>
+        <div class="pa-3 pb-1">
+          <v-text-field
+            v-model="searchQuery"
+            clearable
+            density="compact"
+            hide-details
+            placeholder="搜索设置项"
+            prepend-inner-icon="mdi-magnify"
+            variant="solo-filled"
+          />
+        </div>
+        <v-list v-if="!searchQuery">
           <v-list-item
             v-for="tab in settingsTabs"
             :key="tab.value"
@@ -22,6 +33,21 @@
           >
             <v-list-item-title>{{ tab.title }}</v-list-item-title>
           </v-list-item>
+        </v-list>
+        <v-list v-else>
+          <v-list-subheader>找到 {{ searchResults.length }} 个设置项</v-list-subheader>
+          <v-list-item
+            v-for="item in searchResults"
+            :key="item.key"
+            :prepend-icon="item.icon"
+            :subtitle="item.hint"
+            :title="item.title"
+            class="rounded-e-xl"
+            @click="openSearchResult(item)"
+          />
+          <div v-if="!searchResults.length" class="text-caption text-medium-emphasis pa-4">
+            没有匹配的设置项，试试「玻璃」「字号」「字体」「刷新」等关键词
+          </div>
         </v-list>
       </v-navigation-drawer>
 
@@ -221,7 +247,7 @@ import RefreshSettingsCard from '@/components/settings/cards/RefreshSettingsCard
 import DisplaySettingsCard from '@/components/settings/cards/DisplaySettingsCard.vue'
 import DataProviderSettingsCard from '@/components/settings/cards/DataProviderSettingsCard.vue'
 import EchoChamberCard from '@/components/settings/cards/EchoChamberCard.vue'
-import { getSetting, setSetting, resetSetting, watchSettings } from '@/utils/settings'
+import { getSetting, setSetting, resetSetting, watchSettings, settingsDefinitions } from '@/utils/settings'
 import MessageLog from '@/components/MessageLog.vue'
 import SettingsCard from '@/components/SettingsCard.vue'
 import StudentListCard from '@/components/settings/StudentListCard.vue'
@@ -241,6 +267,37 @@ import BackgroundSettingsCard from '@/components/settings/cards/BackgroundSettin
 import TimetableSettingsCard from '@/components/settings/cards/TimetableSettingsCard.vue'
 import StorageSettingsCard from '@/components/settings/cards/StorageSettingsCard.vue'
 import TreasureBoxCard from '@/components/settings/cards/TreasureBoxCard.vue'
+
+// 设置项前缀 -> 所在分类
+const SETTING_TAB_PREFIXES = [
+  ['server.', 'server'],
+  ['display.', 'display'],
+  ['font.', 'display'],
+  ['layout.', 'display'],
+  ['home.', 'display'],
+  ['refresh.', 'refresh'],
+  ['edit.', 'edit'],
+  ['timetable.', 'timetable'],
+  ['noiseMonitor.', 'noise'],
+  ['notification.', 'notification'],
+  ['hitokoto.', 'hitokoto'],
+  ['randomPicker.', 'randomPicker'],
+  ['background.', 'background'],
+  ['storage.', 'storage'],
+  ['performance.', 'storage'],
+  ['developer.', 'developer'],
+  ['message.', 'developer'],
+  ['pwa.', 'developer'],
+  ['device.', 'developer'],
+  ['theme.', 'index'],
+]
+
+function tabForSettingKey(key) {
+  for (const [prefix, tab] of SETTING_TAB_PREFIXES) {
+    if (key.startsWith(prefix)) return tab
+  }
+  return 'index'
+}
 
 export default {
   name: 'Settings',
@@ -344,6 +401,7 @@ export default {
       hasUnsavedChanges: false,
       lastSavedData: null,
       settingsTab: 'index',
+      searchQuery: '',
       settingsTabs: [
         {
           title: '首页',
@@ -444,6 +502,42 @@ export default {
     }
   },
 
+  computed: {
+    searchResults() {
+      const query = String(this.searchQuery || '').trim().toLowerCase()
+      if (!query) return []
+      const tabTitle = (value) =>
+        this.settingsTabs.find((tab) => tab.value === value)?.title || '设置'
+      const results = []
+      for (const tab of this.settingsTabs) {
+        if (tab.title.toLowerCase().includes(query)) {
+          results.push({
+            key: `tab:${tab.value}`,
+            title: tab.title,
+            hint: '分类',
+            icon: tab.icon,
+            tab: tab.value,
+          })
+        }
+      }
+      for (const [key, definition] of Object.entries(settingsDefinitions)) {
+        const description = definition.description || key
+        const haystack = `${key} ${description}`.toLowerCase()
+        if (!haystack.includes(query)) continue
+        if (definition.requireDeveloper && !this.settings.developer.enabled) continue
+        const tab = tabForSettingKey(key)
+        results.push({
+          key,
+          title: description,
+          hint: `${tabTitle(tab)} · ${key}`,
+          icon: definition.icon || 'mdi-cog',
+          tab,
+        })
+      }
+      return results.slice(0, 40)
+    },
+  },
+
   watch: {
     settings: {
       handler(newSettings) {
@@ -487,6 +581,11 @@ export default {
   },
 
   methods: {
+    openSearchResult(item) {
+      this.settingsTab = item.tab
+      this.searchQuery = ''
+      if (this.isMobile) this.drawer = false
+    },
     openClassworksKV() {
       window.open(getSetting('server.authDomain'), '_blank')
     },

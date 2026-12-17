@@ -5,6 +5,8 @@
       <v-divider class="my-2" />
       <setting-item setting-key="timetable.showWeather" />
       <setting-item setting-key="timetable.deadlineReminder" />
+      <setting-item setting-key="timetable.countdownEnabled" />
+      <setting-item setting-key="timetable.showProgress" />
     </v-list>
 
     <v-card-text>
@@ -67,6 +69,50 @@
       >
         添加映射
       </v-btn>
+      <div class="text-subtitle-2 mb-2 mt-4">倒计时事件</div>
+      <div class="text-caption text-medium-emphasis mb-2">
+        显示在顶部课程表浮窗右侧，剩余时间精确到秒。可添加期末、高考等重要日期。
+      </div>
+      <div v-for="(item, index) in countdowns" :key="index" class="d-flex align-center gap-2 mb-2">
+        <v-text-field
+          v-model="item.name"
+          density="compact"
+          hide-details
+          label="事件名称"
+          placeholder="期末考试"
+          variant="outlined"
+        />
+        <v-text-field
+          v-model="item.date"
+          density="compact"
+          hide-details
+          label="日期"
+          type="date"
+          variant="outlined"
+        />
+        <v-btn
+          color="error"
+          icon="mdi-delete-outline"
+          variant="text"
+          @click="countdowns.splice(index, 1)"
+        />
+      </div>
+      <div class="d-flex flex-wrap gap-2 mb-3">
+        <v-btn
+          prepend-icon="mdi-plus"
+          size="small"
+          variant="tonal"
+          @click="countdowns.push({ name: '', date: '' })"
+        >
+          添加倒计时
+        </v-btn>
+        <v-btn size="small" variant="text" @click="addGaokao"> 添加高考 </v-btn>
+        <v-btn size="small" variant="text" @click="addFinalExam"> 添加期末 </v-btn>
+      </div>
+      <div class="mb-4">
+        <v-btn color="primary" variant="flat" @click="saveCountdowns"> 保存倒计时 </v-btn>
+      </div>
+
       <div class="mt-3">
         <v-btn color="primary" variant="flat" @click="saveMappings"> 保存提醒映射 </v-btn>
       </div>
@@ -151,6 +197,7 @@
 <script>
 import SettingsCard from '@/components/SettingsCard.vue'
 import SettingItem from '@/components/settings/SettingItem.vue'
+import { getSetting, setSetting } from '@/utils/settings'
 import {
   createDefaultTimetable,
   loadTimetable,
@@ -171,6 +218,7 @@ export default {
       timetable: loadTimetable(),
       settings: loadTimetableSettings(),
       mappings: [],
+      countdowns: [],
       editorShow: false,
       draft: null,
       activeDay: 1,
@@ -198,8 +246,44 @@ export default {
   },
   mounted() {
     this.mappings = JSON.parse(JSON.stringify(this.settings.mappings || []))
+    this.loadCountdowns()
   },
   methods: {
+    loadCountdowns() {
+      try {
+        const parsed = JSON.parse(getSetting('timetable.countdowns') || '[]')
+        this.countdowns = Array.isArray(parsed)
+          ? parsed
+              .filter((item) => item && item.name)
+              .map((item) => ({ name: item.name, date: item.date || '' }))
+          : []
+      } catch {
+        this.countdowns = []
+      }
+    },
+    addGaokao() {
+      const today = new Date()
+      const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+      let year = today.getFullYear()
+      if (new Date(year, 5, 7) < startOfToday) year += 1
+      this.countdowns.push({ name: '高考', date: `${year}-06-07` })
+    },
+    addFinalExam() {
+      const today = new Date()
+      const target = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 90)
+      const pad = (n) => String(n).padStart(2, '0')
+      this.countdowns.push({
+        name: '期末考试',
+        date: `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}`,
+      })
+    },
+    saveCountdowns() {
+      const cleaned = this.countdowns
+        .filter((item) => item.name && item.date)
+        .map((item) => ({ name: item.name, date: item.date }))
+      setSetting('timetable.countdowns', JSON.stringify(cleaned))
+      this.notify('倒计时已保存')
+    },
     notify(text, color = 'success') {
       this.snackbarText = text
       this.snackbarColor = color
