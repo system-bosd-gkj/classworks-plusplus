@@ -91,10 +91,11 @@
         <p><b>同步</b>：底部「上传」把本机修改同步到云端；显示「同步完成」表示已是最新。</p>
         <p><b>更多</b>：点击「更多」打开启动台，滚轮或左右滑动可翻页。</p>
         <p><b>未完成统计</b>：在「更多 → 未完成统计」中按作业本添加，学号用空格分隔。</p>
-        <p><b>导出</b>：在启动台中选择导出 CSV / TXT / PNG，导出当前日期的作业。</p>
+        <p><b>导出</b>：在启动台中选择导出 CSV / TXT / RTF / PNG / JPEG，导出当前日期的作业；RTF 可直接用 Word 打开，JPEG 体积比 PNG 小。</p>
         <p><b>外观</b>：右下角悬浮工具栏可切换主题、字号、字体与强调色。</p>
         <p><b>快捷键</b>：F11 全屏；桌面版 F12 打开开发者工具。</p>
         <p><b>数据</b>：本机缓存保存在浏览器/桌面版数据目录中，卸载程序不会删除作业数据。</p>
+        <p><b>桌面版</b>：更多 → CDI 下载，可获取 Windows 桌面壳与离线 U 盘版打包说明。</p>
       </v-card-text>
       <v-card-actions>
         <v-spacer />
@@ -301,11 +302,25 @@ export default {
           run: () => this.$emit('export-board', 'txt'),
         },
         {
+          id: 'export-rtf',
+          title: '导出 RTF',
+          icon: 'mdi-file-word-outline',
+          color: 'teal-darken-2',
+          run: () => this.$emit('export-board', 'rtf'),
+        },
+        {
           id: 'export-png',
           title: '导出 PNG',
           icon: 'mdi-file-image-outline',
           color: 'teal-lighten-1',
           run: () => this.$emit('export-board', 'png'),
+        },
+        {
+          id: 'export-jpeg',
+          title: '导出 JPEG',
+          icon: 'mdi-image-outline',
+          color: 'cyan-lighten-1',
+          run: () => this.$emit('export-board', 'jpeg'),
         },
       )
       list.push({
@@ -324,6 +339,13 @@ export default {
           run: () => this.$emit('add-test-card'),
         })
       }
+      list.push({
+        id: 'cdi-download',
+        title: 'CDI 下载',
+        icon: 'mdi-microsoft-windows',
+        color: 'blue-darken-2',
+        run: () => this.$router.push('/download'),
+      })
       list.push({
         id: 'help',
         title: '帮助',

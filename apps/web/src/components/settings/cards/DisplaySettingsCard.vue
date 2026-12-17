@@ -49,6 +49,9 @@
       <setting-item :setting-key="'layout.compact'" />
 
       <v-divider class="my-2" />
+      <setting-item :setting-key="'layout.cardGap'" />
+
+      <v-divider class="my-2" />
       <setting-item :setting-key="'performance.startupCache'" />
 
       <v-divider class="my-2" />

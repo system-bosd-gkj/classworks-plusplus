@@ -374,7 +374,7 @@ import HitokotoCard from '@/components/HitokotoCard.vue'
 import TimeCard from '@/components/TimeCard.vue'
 import ConciseExamCard from '@/components/home/ConciseExamCard.vue'
 import GlassPanel from '@/components/glass/GlassPanel.vue'
-import { getSetting } from '@/utils/settings.js'
+import { getSetting, watchSettings } from '@/utils/settings.js'
 import { getHomeworkDeadlineLines } from '@/utils/timetable.js'
 import {
   addHomeworkHistory,
@@ -439,6 +439,7 @@ export default {
     return {
       isReadOnlyToken: false,
       resizeRaf: null,
+      unwatchSettings: null,
       deadlineTick: 0,
       deadlineTimer: null,
       // 右键 / 长按菜单
@@ -525,6 +526,14 @@ export default {
       this.resizeObserver.observe(this.$refs.gridContainer)
     }
 
+    // 卡片间距变化后重新计算瀑布流跨行数
+    this.unwatchSettings = watchSettings((_, event) => {
+      const key = event?.detail?.key
+      if (!key || key === 'layout.cardGap' || key === 'layout.compact') {
+        this.$nextTick(() => this.scheduleResizeAllGridItems())
+      }
+    })
+
     // Initial resize
     this.$nextTick(() => {
       this.resizeAllGridItems()
@@ -563,6 +572,10 @@ export default {
     this.cancelLongPress()
     this.detachManageDrag()
     this.stopTomorrowTimer()
+    if (this.unwatchSettings) {
+      this.unwatchSettings()
+      this.unwatchSettings = null
+    }
     if (this.resizeObserver) {
       this.resizeObserver.disconnect()
     }
@@ -1060,7 +1073,7 @@ export default {
 
 /* 紧凑模式：隐藏时间卡片，压缩但不贴字：保留最小呼吸间距 */
 .grid-compact {
-  gap: 8px !important;
+  gap: calc(var(--cw-card-gap, 16px) * 0.5) !important;
   padding: 0 2px;
 }
 

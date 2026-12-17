@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "lint": "eslint . --fix",
     "pwa:validate": "node scripts/validate-pwa-build.js",
-    "prebuild": "node scripts/generate-sound-list.js",
+    "prebuild": "node scripts/generate-sound-list.js && node scripts/build-cdi-zip.mjs",
+    "build:cdi": "node scripts/build-cdi-zip.mjs",
+    "icons:fluent": "node scripts/generate-fluent-icons.mjs",
     "sync:uaf": "node scripts/sync-uaf-browser.js",
     "test:uaf": "node scripts/test-uaf-export.js"
   },
@@ -37,6 +39,7 @@
     "vuetify": "^3.11.0"
   },
   "devDependencies": {
+    "@fluentui/svg-icons": "^1.1.348",
     "@vite-pwa/assets-generator": "^1.0.2",
     "@vitejs/plugin-vue": "^6.0.2",
     "pinia": "^3.0.4",

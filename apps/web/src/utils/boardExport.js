@@ -1,5 +1,5 @@
 /**
- * 作业看板导出：CSV / TXT / PNG。
+ * 作业看板导出：CSV / TXT / RTF / PNG / JPEG。
  * 只处理当前日期、当前屏幕上可见的作业条目，不依赖后端。
  */
 
@@ -68,7 +68,74 @@ export function exportBoardTxt(items, dateString) {
   return rows.length
 }
 
-export function exportBoardPng(items, dateString) {
+/**
+ * RTF 转义：ASCII 特殊字符转义，其他字符按 UTF-16 码元写成 \uN? 形式。
+ * Word / WPS / LibreOffice 都能正确还原中文。
+ */
+function rtfEscape(text) {
+  let out = ''
+  for (const char of String(text ?? '')) {
+    const code = char.codePointAt(0)
+    if (char === '\\' || char === '{' || char === '}') {
+      out += `\\${char}`
+    } else if (char === '\n') {
+      out += '\\line '
+    } else if (char === '\t') {
+      out += '\\tab '
+    } else if (code < 128) {
+      out += char
+    } else if (code <= 0xffff) {
+      const signed = code > 0x7fff ? code - 0x10000 : code
+      out += `\\u${signed}?`
+    } else {
+      // 超出 BMP 的字符拆成代理对，逐码元输出
+      const high = 0xd800 + ((code - 0x10000) >> 10)
+      const low = 0xdc00 + ((code - 0x10000) & 0x3ff)
+      out += `\\u${high - 0x10000}?\\u${low - 0x10000}?`
+    }
+  }
+  return out
+}
+
+export function exportBoardRtf(items, dateString) {
+  const rows = collectRows(items)
+  const body = []
+
+  body.push(
+    '{\\rtf1\\ansi\\ansicpg936\\deff0\\uc1',
+    '{\\fonttbl{\\f0\\fnil\\fcharset134 SimSun;}{\\f1\\fnil\\fcharset134 Microsoft YaHei;}}',
+    '\\viewkind4\\pard\\sa160\\f1\\fs44\\b ' + rtfEscape('Classworks++ 作业') + '\\b0\\f0\\fs24\\par',
+    '\\pard\\sa200\\f0\\fs22\\cf1 ' +
+      rtfEscape(dateString || '') +
+      '\\cf0\\par',
+    '{\\pard\\brdrb\\brdrs\\brdrw10\\brsp20 \\par}',
+  )
+
+  if (!rows.length) {
+    body.push('\\pard\\sa120\\f0\\fs26 ' + rtfEscape('今天没有作业。') + '\\par')
+  }
+
+  for (const row of rows) {
+    body.push(
+      '\\pard\\sa80\\sb80\\f1\\fs32\\b\\cf2 ' +
+        rtfEscape(`【${row.subject}】`) +
+        '\\b0\\cf0\\f0\\fs26\\par',
+    )
+    row.lines.forEach((line, index) => {
+      body.push(`\\pard\\li420\\fi-420\\sa40 ${index + 1}. ${rtfEscape(line)}\\par`)
+    })
+  }
+
+  body.push('}')
+  downloadBlob(
+    new Blob([body.join('\r\n')], { type: 'application/rtf;charset=utf-8' }),
+    `Classworks-${dateString || 'today'}.rtf`,
+  )
+  return rows.length
+}
+
+/** 把作业内容绘制到离屏画布，供 PNG / JPEG 共用 */
+function renderBoardCanvas(items, dateString) {
   const rows = collectRows(items)
   const width = 1400
   const padding = 56
@@ -85,9 +152,9 @@ export function exportBoardPng(items, dateString) {
   const maxTextWidth = width - padding * 2 - 46
   const blocks = rows.map((row) => {
     const wrapped = []
-    for (const line of row.lines) {
+    row.lines.forEach((line, lineIndex) => {
       let current = ''
-      for (const char of `${row.lines.indexOf(line) + 1}. ${line}`) {
+      for (const char of `${lineIndex + 1}. ${line}`) {
         if (measureCtx.measureText(current + char).width > maxTextWidth) {
           wrapped.push(current)
           current = char
@@ -96,7 +163,7 @@ export function exportBoardPng(items, dateString) {
         }
       }
       if (current) wrapped.push(current)
-    }
+    })
     return { subject: row.subject, lines: wrapped }
   })
 
@@ -153,14 +220,36 @@ export function exportBoardPng(items, dateString) {
     ctx.stroke()
   }
 
+  return { canvas, count: rows.length }
+}
+
+function canvasToBlob(canvas, type, quality) {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error('图片生成失败'))
-        return
-      }
-      downloadBlob(blob, `Classworks-${dateString || 'today'}.png`)
-      resolve(rows.length)
-    }, 'image/png')
+    canvas.toBlob(
+      (blob) => {
+        if (!blob) {
+          reject(new Error('图片生成失败'))
+          return
+        }
+        resolve(blob)
+      },
+      type,
+      quality,
+    )
   })
+}
+
+export async function exportBoardPng(items, dateString) {
+  const { canvas, count } = renderBoardCanvas(items, dateString)
+  const blob = await canvasToBlob(canvas, 'image/png')
+  downloadBlob(blob, `Classworks-${dateString || 'today'}.png`)
+  return count
+}
+
+export async function exportBoardJpeg(items, dateString, quality = 0.92) {
+  const { canvas, count } = renderBoardCanvas(items, dateString)
+  // JPEG 不支持透明，画布已经铺满浅灰底，这里再兜底一次
+  const blob = await canvasToBlob(canvas, 'image/jpeg', quality)
+  downloadBlob(blob, `Classworks-${dateString || 'today'}.jpg`)
+  return count
 }

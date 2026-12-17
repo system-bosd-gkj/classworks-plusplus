@@ -13,6 +13,11 @@ import BLUR_H_FRAG from './shaders/glassBlurH.frag.glsl?raw'
 import BLUR_V_FRAG from './shaders/glassBlurV.frag.glsl?raw'
 import SURFACE_FRAG from './shaders/glassSurface.frag.glsl?raw'
 import { ensureGlassWallpaper, getGlassState, onGlassImage } from './glassContext'
+import {
+  GLASS_LOW_POWER_FRAME_MS,
+  isLowPowerDevice,
+  subscribeGlassScroll,
+} from './glassScrollSync'
 
 const KERNEL_MAX_RADIUS = 64
 const BLUR_RADIUS_PX = 18
@@ -181,6 +186,11 @@ export function createGlassCompositor() {
     springRaf: null,
     running: false,
     frameCount: 0,
+    lowPower: false,
+    scrolling: false,
+    skipMirrors: false,
+    lastRenderAt: 0,
+    scrollUnsub: null,
   }
 
   const surfaces = new Map()
@@ -196,7 +206,9 @@ export function createGlassCompositor() {
   function ensureSize() {
     const width = Math.max(1, window.innerWidth)
     const height = Math.max(1, window.innerHeight)
-    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    // 低端设备滚动时降低采样倍率，减少每帧像素量
+    const maxDpr = state.lowPower ? 1.5 : 2
+    const dpr = Math.min(maxDpr, window.devicePixelRatio || 1)
     if (width === state.width && height === state.height && dpr === state.dpr) return false
     state.width = width
     state.height = height
@@ -359,6 +371,7 @@ export function createGlassCompositor() {
     uploadImage()
     updateBlur()
 
+    state.lastRenderAt = performance.now()
     state.frameCount += 1
     if (state.frameCount % 30 === 0) {
       // 圆角缓存定期失效，避免样式变化后一直用旧值
@@ -381,7 +394,10 @@ export function createGlassCompositor() {
       drawSurface(rec, rect)
       if (rec.kind === 'mirror') mirrors.push(rec)
     }
-    for (const rec of mirrors) blitMirror(rec)
+    // 低端设备滚动期间跳过浮层镜像拷贝（滚动结束后会补一帧完整渲染）
+    if (!state.skipMirrors) {
+      for (const rec of mirrors) blitMirror(rec)
+    }
 
     // 只有真正完成一次带壁纸的着色器绘制后，才让 CSS 把控件底色交给 WebGL；
     // 否则保留 CSS 回退样式，避免出现没有玻璃的透明卡片。
@@ -468,8 +484,22 @@ export function createGlassCompositor() {
     if (any) startSpring()
   }
 
-  function onViewportChange() {
+  function onResize() {
+    // 只有尺寸变化才需要重做整屏模糊；滚动时壁纸位置不变，复用模糊纹理即可
     state.blurDirty = true
+    schedule()
+  }
+
+  function onGlassScrollChange({ scrolling, lowPower }) {
+    state.scrolling = scrolling
+    state.lowPower = lowPower
+    state.skipMirrors = scrolling && lowPower
+    if (scrolling && lowPower) {
+      // 低端设备滚动期间按 30fps 上限重绘，避免每帧都刷全部玻璃
+      if (state.lastRenderAt && performance.now() - state.lastRenderAt < GLASS_LOW_POWER_FRAME_MS) {
+        return
+      }
+    }
     schedule()
   }
 
@@ -482,12 +512,13 @@ export function createGlassCompositor() {
       state.blurDirty = true
       schedule()
     })
+    state.lowPower = isLowPowerDevice()
+    state.scrollUnsub = subscribeGlassScroll(onGlassScrollChange)
     canvas.addEventListener('webglcontextlost', (event) => {
       event.preventDefault()
       document.body.classList.remove('cw-webgl-glass')
     })
-    window.addEventListener('scroll', onViewportChange, true)
-    window.addEventListener('resize', onViewportChange)
+    window.addEventListener('resize', onResize)
     window.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true })
     window.addEventListener('pointermove', onPointerMove, { passive: true })
     window.addEventListener('pointerup', onPointerUp, { passive: true })
@@ -510,8 +541,11 @@ export function createGlassCompositor() {
       state.unsubscribeImage()
       state.unsubscribeImage = null
     }
-    window.removeEventListener('scroll', onViewportChange, true)
-    window.removeEventListener('resize', onViewportChange)
+    if (state.scrollUnsub) {
+      state.scrollUnsub()
+      state.scrollUnsub = null
+    }
+    window.removeEventListener('resize', onResize)
     window.removeEventListener('pointerdown', onPointerDown, true)
     window.removeEventListener('pointermove', onPointerMove)
     window.removeEventListener('pointerup', onPointerUp)

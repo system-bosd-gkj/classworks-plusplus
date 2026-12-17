@@ -9,6 +9,8 @@ const WEB_ROOT = path.join(__dirname, '..', 'web')
 const SCHEME = 'cdi'
 const HOST = 'classworks'
 const START_URL = `${SCHEME}://${HOST}/`
+// 未携带离线 web/ 资源时回退到在线站点
+const REMOTE_FALLBACK_URL = 'https://classworksgong.traesite.cn/'
 
 // 必须在 ready 之前声明，才能让自定义协议拥有 https 同等的安全上下文能力
 protocol.registerSchemesAsPrivileged([
@@ -393,7 +395,9 @@ function createWindow() {
     mainWindow = null
   })
 
-  mainWindow.loadURL(START_URL)
+  mainWindow.loadURL(
+    fs.existsSync(path.join(WEB_ROOT, 'index.html')) ? START_URL : REMOTE_FALLBACK_URL,
+  )
 }
 
 const gotLock = app.requestSingleInstanceLock()

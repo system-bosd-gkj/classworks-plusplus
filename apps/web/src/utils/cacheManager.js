@@ -162,26 +162,47 @@ export async function getCacheEntry(key) {
 
 /**
  * 写入缓存条目
+ * 配额不足时先按体积清理旧条目并重试一次，避免直接丢数据。
  * @param {string} key — 数据 key (不含前缀)
  * @param {*} data — 用户数据
  * @param {Object} meta — CRDT metadata
  * @returns {Promise<boolean>}
  */
 export async function setCacheEntry(key, data, meta) {
+  const cacheKey = CACHE_PREFIX + key
+  let payload
   try {
-    const db = await getDB()
-    const cacheKey = CACHE_PREFIX + key
-    const entry = {
+    payload = JSON.stringify({
       data,
       meta,
       cacheTimestamp: Date.now(),
       cacheTTL: getTTLForKey(key),
-    }
-    await db.put('kv', JSON.stringify(entry), cacheKey)
+    })
+  } catch (error) {
+    console.warn('cacheManager.setCacheEntry 序列化失败:', error)
+    return false
+  }
+
+  const db = await getDB().catch(() => null)
+  if (!db) return false
+
+  try {
+    await db.put('kv', payload, cacheKey)
     return true
   } catch (error) {
-    console.warn('cacheManager.setCacheEntry 失败:', error)
-    return false
+    const isQuota = /quota/i.test(`${error?.name || ''}${error?.message || ''}`)
+    if (!isQuota) {
+      console.warn('cacheManager.setCacheEntry 失败:', error)
+      return false
+    }
+    try {
+      await cleanupBySize()
+      await db.put('kv', payload, cacheKey)
+      return true
+    } catch (retryError) {
+      console.warn('cacheManager.setCacheEntry 配额清理后仍失败:', retryError)
+      return false
+    }
   }
 }
 
@@ -229,40 +250,61 @@ export async function isCacheFresh(key) {
 
 /**
  * 清理所有过期的 _cache: 条目
- * 在启动时和同步完成后调用
+ * - 每条缓存以自己的 cacheTTL 为准（旧格式用全局保留天数兜底）
+ * - 旧格式条目在清理时顺便迁移，避免永远没有时间戳、无法过期
  * @returns {Promise<number>} 删除的条目数
  */
 export async function cleanupExpiredEntries() {
   if (getSetting('storage.autoCleanEnabled') === false) return 0
   let cleaned = 0
-  const retentionMs = getRetentionMs()
   try {
     const db = await getDB()
     const tx = db.transaction('kv', 'readwrite')
     const store = tx.objectStore('kv')
     const allKeys = await store.getAllKeys()
+    const allValues = await store.getAll()
+    const now = Date.now()
+    const fallbackTTL = getRetentionMs()
 
-    for (const storeKey of allKeys) {
-      if (!storeKey.startsWith(CACHE_PREFIX)) continue
-
-      const raw = await store.get(storeKey)
-      if (!raw) continue
+    allKeys.forEach((storeKey, index) => {
+      if (!String(storeKey).startsWith(CACHE_PREFIX)) return
+      const raw = allValues[index]
+      if (raw == null) return
 
       let entry
       try {
         entry = typeof raw === 'string' ? JSON.parse(raw) : raw
       } catch {
-        continue
+        // 损坏的缓存直接删掉
+        store.delete(storeKey)
+        cleaned++
+        return
       }
 
-      if (isNewFormatEntry(entry)) {
-        const age = Date.now() - entry.cacheTimestamp
-        if (age > retentionMs) {
-          await store.delete(storeKey)
-          cleaned++
-        }
+      if (!isNewFormatEntry(entry)) {
+        // 旧格式：补写时间戳，让它在下一轮可以正常过期
+        const meta = createEmptyMeta(getSetting('device.uuid') || 'unknown')
+        meta.ts = now
+        meta.lastSyncedData = entry
+        store.put(
+          JSON.stringify({
+            data: entry,
+            meta,
+            cacheTimestamp: now,
+            cacheTTL: fallbackTTL,
+          }),
+          storeKey,
+        )
+        return
       }
-    }
+
+      const ttl = Number(entry.cacheTTL) > 0 ? Number(entry.cacheTTL) : fallbackTTL
+      const timestamp = Number(entry.cacheTimestamp) || 0
+      if (timestamp > 0 && now - timestamp > ttl) {
+        store.delete(storeKey)
+        cleaned++
+      }
+    })
 
     await tx.done
   } catch (error) {
@@ -271,21 +313,43 @@ export async function cleanupExpiredEntries() {
   return cleaned
 }
 
+/** 估算一段缓存文本的 UTF-8 字节数 */
+function estimateBytes(raw) {
+  const text = typeof raw === 'string' ? raw : JSON.stringify(raw) ?? ''
+  try {
+    return new Blob([text]).size
+  } catch {
+    return text.length * 2
+  }
+}
+
 /**
- * 统计作业缓存条目数与占用体积
+ * 统计作业缓存条目数、占用体积与时间范围
+ * @returns {Promise<{count:number, bytes:number, oldestAt:number, newestAt:number}>}
  */
 export async function getCacheStats() {
-  const result = { count: 0, bytes: 0 }
+  const result = { count: 0, bytes: 0, oldestAt: 0, newestAt: 0 }
   try {
     const db = await getDB()
     const allKeys = await db.getAllKeys('kv')
-    for (const storeKey of allKeys) {
-      if (!String(storeKey).startsWith(CACHE_PREFIX)) continue
-      const raw = await db.get('kv', storeKey)
-      if (raw == null) continue
+    const allValues = await db.getAll('kv')
+    allKeys.forEach((storeKey, index) => {
+      if (!String(storeKey).startsWith(CACHE_PREFIX)) return
+      const raw = allValues[index]
+      if (raw == null) return
       result.count++
-      result.bytes += typeof raw === 'string' ? raw.length * 2 : JSON.stringify(raw).length * 2
-    }
+      result.bytes += estimateBytes(raw)
+      try {
+        const entry = typeof raw === 'string' ? JSON.parse(raw) : raw
+        const timestamp = Number(entry?.cacheTimestamp) || 0
+        if (timestamp) {
+          if (!result.oldestAt || timestamp < result.oldestAt) result.oldestAt = timestamp
+          if (timestamp > result.newestAt) result.newestAt = timestamp
+        }
+      } catch {
+        /* 忽略无法解析的条目 */
+      }
+    })
   } catch (error) {
     console.warn('cacheManager.getCacheStats 失败:', error)
   }
@@ -293,16 +357,51 @@ export async function getCacheStats() {
 }
 
 /**
- * 超过体积上限时清空全部作业缓存
- * @returns {Promise<{cleaned:number, bytes:number}>}
+ * 超过体积上限时按时间从旧到新删除，直到低于上限（不再一刀切清空）
+ * @returns {Promise<{cleaned:number, bytes:number, bytesBefore:number}>}
  */
 export async function cleanupBySize() {
-  if (getSetting('storage.autoCleanEnabled') === false) return { cleaned: 0, bytes: 0 }
+  if (getSetting('storage.autoCleanEnabled') === false) return { cleaned: 0, bytes: 0, bytesBefore: 0 }
   const maxMB = Number(getSetting('storage.maxCacheMB')) || 50
+  const limit = maxMB * 1024 * 1024
   const stats = await getCacheStats()
-  if (stats.bytes <= maxMB * 1024 * 1024) return { cleaned: 0, bytes: stats.bytes }
-  const cleaned = await clearAllCacheEntries()
-  return { cleaned, bytes: stats.bytes }
+  if (stats.bytes <= limit) return { cleaned: 0, bytes: stats.bytes, bytesBefore: stats.bytes }
+
+  let cleaned = 0
+  let remaining = stats.bytes
+  try {
+    const db = await getDB()
+    const allKeys = await db.getAllKeys('kv')
+    const allValues = await db.getAll('kv')
+    const candidates = []
+    allKeys.forEach((storeKey, index) => {
+      if (!String(storeKey).startsWith(CACHE_PREFIX)) return
+      const raw = allValues[index]
+      if (raw == null) return
+      let timestamp = 0
+      try {
+        timestamp = Number((typeof raw === 'string' ? JSON.parse(raw) : raw)?.cacheTimestamp) || 0
+      } catch {
+        timestamp = 0
+      }
+      candidates.push({ key: storeKey, timestamp, bytes: estimateBytes(raw) })
+    })
+    // 时间戳缺失的排最前，优先清理
+    candidates.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0))
+
+    const tx = db.transaction('kv', 'readwrite')
+    const store = tx.objectStore('kv')
+    for (const candidate of candidates) {
+      if (remaining <= limit) break
+      store.delete(candidate.key)
+      remaining -= candidate.bytes
+      cleaned++
+    }
+    await tx.done
+  } catch (error) {
+    console.warn('cacheManager.cleanupBySize 失败:', error)
+  }
+  return { cleaned, bytes: Math.max(0, remaining), bytesBefore: stats.bytes }
 }
 
 /**

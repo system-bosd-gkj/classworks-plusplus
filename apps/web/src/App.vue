@@ -148,6 +148,14 @@ function applyCardFont() {
   document.body.classList.toggle('cards-kaiti', getSetting('display.cardKaiti') === true)
 }
 
+// 作业本卡片间距：写入 CSS 变量，由 .grid-masonry 消费
+function applyCardGap() {
+  if (typeof document === 'undefined') return
+  const gap = Number(getSetting('layout.cardGap'))
+  const safeGap = Number.isFinite(gap) ? Math.min(40, Math.max(0, gap)) : 16
+  document.documentElement.style.setProperty('--cw-card-gap', `${safeGap}px`)
+}
+
 function sampleColorFromImage(src) {
   return new Promise((resolve) => {
     if (!src) return resolve('')
@@ -506,6 +514,7 @@ onMounted(() => {
   syncThemeEffects()
   applyAccentColor(getSetting('theme.accentColor'))
   applyCardFont()
+  applyCardGap()
   // 先加载自定义字体再应用字体设置，避免刷新后回退到默认字体
   loadCustomFonts().finally(() => applyFontSettings())
   window.addEventListener('classworks-pick-accent', pickAccentFromBackground)
@@ -534,6 +543,9 @@ onMounted(() => {
     }
     if (!changedKey || changedKey === 'display.cardKaiti') {
       applyCardFont()
+    }
+    if (!changedKey || changedKey === 'layout.cardGap') {
+      applyCardGap()
     }
     if (!changedKey || changedKey === 'performance.energySaving') {
       isEnergySaving.value = getSetting('performance.energySaving') === true

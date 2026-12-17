@@ -591,12 +591,20 @@ const ExamConfigEditor = defineAsyncComponent({
 import dataProvider, { syncManager } from '@/utils/dataProvider'
 import { clearAllCacheEntries } from '@/utils/cacheManager'
 import { addFutureHomework, getFutureHomeworkFor } from '@/utils/futureHomework'
-import { exportBoardCsv, exportBoardPng, exportBoardTxt } from '@/utils/boardExport'
+import {
+  exportBoardCsv,
+  exportBoardJpeg,
+  exportBoardPng,
+  exportBoardRtf,
+  exportBoardTxt,
+} from '@/utils/boardExport'
 import { useExamStore } from '@/stores/examStore'
 import { getSetting, watchSettings, setSetting, settingsDefinitions } from '@/utils/settings'
 
 const FONT_SIZE_MIN = 16
 const FONT_SIZE_MAX = 48
+// 启动缓存 key 前缀（按账号 + 日期分区）
+const STARTUP_CACHE_PREFIX = 'classworks-data-cache-'
 const clampFontSize = (value) => {
   const size = Number(value)
   if (!Number.isFinite(size)) return 28
@@ -1457,6 +1465,8 @@ export default {
         this.state.classNumber = classNum
       }
       if (!this.lastAccountIdentity) this.lastAccountIdentity = this.getAccountIdentity()
+      // 先清掉过期 / 超量的启动缓存，避免 localStorage 被历史日期撑爆
+      this.pruneStartupCaches()
       const cacheApplied = this.applyStartupCache()
       // 本地缓存命中时立即显示界面，避免等待云端请求
       if (cacheApplied) this.dataReady = true
@@ -1578,7 +1588,35 @@ export default {
     },
 
     getStartupCacheKey() {
-      return `classworks-data-cache-${this.getAccountIdentity()}-${this.state.dateString}`
+      return `${STARTUP_CACHE_PREFIX}${this.getAccountIdentity()}-${this.state.dateString}`
+    },
+
+    // 启动缓存按「账号 + 日期」分开存储，需要定期清理，避免 localStorage 无限增长
+    pruneStartupCaches(keep = 6) {
+      try {
+        const retentionDays = Number(getSetting('storage.retentionDays')) || 10
+        const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000
+        const entries = []
+        for (let index = 0; index < localStorage.length; index++) {
+          const key = localStorage.key(index)
+          if (!key || !key.startsWith(STARTUP_CACHE_PREFIX)) continue
+          let savedAt = 0
+          try {
+            savedAt = Number(JSON.parse(localStorage.getItem(key) || '{}')?.savedAt) || 0
+          } catch {
+            savedAt = 0
+          }
+          entries.push({ key, savedAt })
+        }
+        entries.sort((a, b) => b.savedAt - a.savedAt)
+        for (let index = 0; index < entries.length; index++) {
+          const entry = entries[index]
+          const tooOld = entry.savedAt > 0 && entry.savedAt < cutoff
+          if (index >= keep || tooOld) localStorage.removeItem(entry.key)
+        }
+      } catch (error) {
+        console.warn('清理启动缓存失败', error)
+      }
     },
 
     applyStartupCache() {
@@ -1621,7 +1659,18 @@ export default {
         }
         // 尚未拉到作业数据时不覆盖已有缓存
         if (!Object.keys(payload.homework).length) return
-        localStorage.setItem(this.getStartupCacheKey(), JSON.stringify(payload))
+        try {
+          localStorage.setItem(this.getStartupCacheKey(), JSON.stringify(payload))
+        } catch (error) {
+          if (/quota/i.test(`${error?.name || ''}${error?.message || ''}`)) {
+            // 配额不足：先清掉旧日期的启动缓存再重试一次
+            this.pruneStartupCaches(2)
+            localStorage.setItem(this.getStartupCacheKey(), JSON.stringify(payload))
+          } else {
+            throw error
+          }
+        }
+        this.pruneStartupCaches()
       } catch (error) {
         console.warn('写入作业缓存失败', error)
       }
@@ -1861,9 +1910,15 @@ export default {
         } else if (format === 'txt') {
           const count = exportBoardTxt(items, dateString)
           this.$message.success('已导出 TXT', `${count} 个科目的作业`)
+        } else if (format === 'rtf') {
+          const count = exportBoardRtf(items, dateString)
+          this.$message.success('已导出 RTF', `${count} 个科目的作业，可直接用 Word 打开`)
         } else if (format === 'png') {
           await exportBoardPng(items, dateString)
           this.$message.success('已导出图片', 'PNG 图片已开始下载')
+        } else if (format === 'jpeg') {
+          await exportBoardJpeg(items, dateString)
+          this.$message.success('已导出图片', 'JPEG 图片已开始下载')
         }
       } catch (error) {
         console.error('导出作业失败', error)

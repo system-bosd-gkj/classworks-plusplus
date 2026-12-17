@@ -409,6 +409,13 @@ const settingsDefinitions = {
     description: '紧凑模式（压缩卡片间距，显示更多作业）',
     icon: 'mdi-arrow-collapse-vertical',
   },
+  'layout.cardGap': {
+    type: 'number',
+    default: 16,
+    validate: (value) => value >= 0 && value <= 40,
+    description: '作业本卡片间距（px，0 为紧贴）',
+    icon: 'mdi-view-grid-outline',
+  },
   'performance.startupCache': {
     type: 'boolean',
     default: true,

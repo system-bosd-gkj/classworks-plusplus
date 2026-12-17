@@ -11,6 +11,7 @@
 <script>
 import { createLiquidGlassRenderer } from './liquidGlassRenderer'
 import { initGlassWallpaper, onGlassImage } from './glassContext'
+import { subscribeGlassScroll } from './glassScrollSync'
 
 function parseRadiusPair(value, width, height) {
   const parts = String(value || '')
@@ -63,6 +64,8 @@ export default {
       pointerY: 0,
       springRaf: null,
       springLast: 0,
+      scrollStalled: false,
+      lowPower: false,
     }
   },
   mounted() {
@@ -109,7 +112,13 @@ export default {
       )
       this.io.observe(this.$refs.root)
 
-      window.addEventListener('scroll', this.handleViewportChange, true)
+      // 低端设备滚动期间暂停折射重绘，滚动结束后补一帧，避免拖动时掉帧
+      this.unsubscribeScroll = subscribeGlassScroll(({ scrolling, lowPower }) => {
+        this.lowPower = lowPower
+        this.scrollStalled = scrolling && lowPower
+        if (this.scrollStalled) return
+        this.requestRender()
+      })
       window.addEventListener('resize', this.handleViewportChange)
 
       this.onPointerDown = this.handlePointerDown
@@ -141,9 +150,12 @@ export default {
         window.removeEventListener('pointercancel', this.onPointerUp)
       }
       if (this.unsubscribeImage) this.unsubscribeImage()
+      if (this.unsubscribeScroll) {
+        this.unsubscribeScroll()
+        this.unsubscribeScroll = null
+      }
       if (this.ro) this.ro.disconnect()
       if (this.io) this.io.disconnect()
-      window.removeEventListener('scroll', this.handleViewportChange, true)
       window.removeEventListener('resize', this.handleViewportChange)
       if (this.$refs.canvas && this.onContextLost) {
         this.$refs.canvas.removeEventListener('webglcontextlost', this.onContextLost)
@@ -230,6 +242,8 @@ export default {
     },
 
     requestRender() {
+      // 低端设备滚动中不重绘，滚动结束的广播会再次调用这里
+      if (this.scrollStalled) return
       if (this.raf || this.fallback) return
       this.raf = requestAnimationFrame(() => {
         this.raf = null
@@ -245,7 +259,7 @@ export default {
       const rect = root.getBoundingClientRect()
       if (rect.width <= 0 || rect.height <= 0) return
 
-      const dpr = Math.min(2, window.devicePixelRatio || 1)
+      const dpr = Math.min(this.lowPower ? 1.5 : 2, window.devicePixelRatio || 1)
       const style = window.getComputedStyle(root)
       const rTL = parseRadiusPair(style.borderTopLeftRadius, rect.width, rect.height)
       const rTR = parseRadiusPair(style.borderTopRightRadius, rect.width, rect.height)

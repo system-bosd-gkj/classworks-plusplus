@@ -187,16 +187,16 @@ export default {
         }
 
         const messageChannel = new MessageChannel()
+        // 超时定时器要在收到响应后清掉，否则每次操作都会留下一个待触发的 reject
+        const timer = setTimeout(() => {
+          reject(new Error('Service Worker 响应超时'))
+        }, 5000)
         messageChannel.port1.onmessage = (event) => {
+          clearTimeout(timer)
           resolve(event.data)
         }
 
         navigator.serviceWorker.controller.postMessage(message, [messageChannel.port2])
-
-        // 设置超时
-        setTimeout(() => {
-          reject(new Error('Service Worker 响应超时'))
-        }, 5000)
       })
     },
     formatCacheName(name) {
