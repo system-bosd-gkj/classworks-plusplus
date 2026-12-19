@@ -5,8 +5,8 @@
   "version": "0.0.0",
   "scripts": {
     "dev": "vite --host",
-    "build": "vite build",
-    "build:store": "node scripts/generate-sound-list.js && vite build && node scripts/validate-pwa-build.js",
+    "build": "vite build && node scripts/build-spa-route-fallbacks.mjs",
+    "build:store": "node scripts/generate-sound-list.js && vite build && node scripts/build-spa-route-fallbacks.mjs && node scripts/validate-pwa-build.js",
     "preview": "vite preview",
     "lint": "eslint . --fix",
     "pwa:validate": "node scripts/validate-pwa-build.js",
