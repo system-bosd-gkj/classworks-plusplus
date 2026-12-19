@@ -7,7 +7,7 @@ function collectRows(items) {
   return (items || [])
     .filter((item) => item && item.type !== 'exam' && item.type !== 'attendance')
     .map((item) => {
-      const content = String(item.data?.content || '').trim()
+      const content = String(item.data?.content ?? item.content ?? '').trim()
       if (!content) return null
       return {
         subject: String(item.name || '').trim(),
