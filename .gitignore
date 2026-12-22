@@ -86,6 +86,10 @@ apps/server/data/
 .DS_Store
 Thumbs.db
 
+# 桌面端发布产物（由 apps/cwd 打包生成，体积大不入库）
+apps/web/public/downloads/*.exe
+
 # Misc
 /.trae
 /.claude
+.wrangler/

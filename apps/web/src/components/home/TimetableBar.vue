@@ -1,6 +1,5 @@
 <template>
   <v-card
-    v-if="hasLessonToday"
     :class="['ci-bar', 'mb-4', `ci-${themeStyle}`, { 'ci-clickable': !isMobile }]"
     border
     rounded="pill"
@@ -33,8 +32,9 @@
       <!-- 时钟（与时间卡片同源，NTP 同步） -->
       <!-- 今日全部课程：已完成缩略，当前节完整显示 -->
       <div ref="lessonRow" class="ci-lessons">
+        <span v-if="!showLessonChips" class="ci-lesson-empty">{{ emptyLessonHint }}</span>
         <div
-          v-for="slot in visibleSlots"
+          v-for="slot in showLessonChips ? visibleSlots : []"
           :key="slot.index"
           :class="[
             'ci-lesson',
@@ -246,11 +246,30 @@ export default {
     slots() {
       return getDaySlots(this.timetable, this.now)
     },
+    configuredSlots() {
+      return this.slots.filter(
+        (slot) => slot.lesson && !HIDDEN_LESSONS.test(String(slot.lesson).trim()),
+      )
+    },
+    // 已结束的课程不再显示
     visibleSlots() {
-      return this.slots.filter((slot) => slot.lesson && !HIDDEN_LESSONS.test(String(slot.lesson).trim()))
+      const nowMinutes =
+        this.now.getHours() * 60 + this.now.getMinutes() + this.now.getSeconds() / 60
+      return this.configuredSlots.filter((slot) => {
+        const [eh, em] = String(slot.end).split(':').map(Number)
+        if (!Number.isFinite(eh) || !Number.isFinite(em)) return true
+        return nowMinutes < eh * 60 + em
+      })
     },
     hasLessonToday() {
-      return this.visibleSlots.length > 0
+      return this.configuredSlots.length > 0
+    },
+    // 当前没有正在上 / 待上的课时，课程区改为文字占位
+    showLessonChips() {
+      return this.visibleSlots.length > 0 && (!!this.current || !!this.nextSlot)
+    },
+    emptyLessonHint() {
+      return this.configuredSlots.length ? '今天课程已结束' : '今天没有配置课程'
     },
     currentIndex() {
       const now = this.now.getHours() * 60 + this.now.getMinutes() + this.now.getSeconds() / 60
@@ -721,6 +740,20 @@ export default {
 
 .ci-lessons::-webkit-scrollbar {
   display: none;
+}
+
+/* 没有课程 / 课程已结束时的文字占位 */
+.ci-lesson-empty {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: rgba(234, 241, 255, 0.72);
+  white-space: nowrap;
+}
+
+.ci-classic .ci-lesson-empty {
+  color: rgba(30, 52, 84, 0.6);
 }
 
 .ci-lesson {

@@ -127,15 +127,23 @@
                       @update:model-value="$emit('toggle-auto-font', $event)"
                     />
                   </div>
-                  <v-slider
-                    :disabled="autoFont"
-                    :max="48"
-                    :min="14"
-                    :model-value="fontSize"
-                    step="1"
-                    thumb-label
-                    @update:model-value="$emit('set-font-size', $event)"
-                  />
+                  <div class="d-flex align-center justify-space-between ga-2 mt-1">
+                    <v-btn
+                      v-for="preset in fontSizePresets"
+                      :key="preset.value"
+                      :color="!autoFont && fontSize === preset.value ? 'primary' : undefined"
+                      :disabled="autoFont"
+                      :title="preset.label"
+                      :variant="!autoFont && fontSize === preset.value ? 'flat' : 'tonal'"
+                      class="font-size-preset"
+                      size="small"
+                      @click="$emit('set-font-size', preset.value)"
+                    >
+                      <span class="font-size-preset__text" :style="{ fontSize: `${preset.scale}px` }">
+                        A
+                      </span>
+                    </v-btn>
+                  </div>
                 </div>
                 <v-divider class="my-1" />
                 <v-list-item @click="setHandwriting(!handwriting)">
@@ -335,6 +343,13 @@ export default {
   ],
   data() {
     return {
+      // 字号预设按钮：小 / 标准 / 大 / 特大
+      fontSizePresets: [
+        { label: '小', value: 20, scale: 12 },
+        { label: '标准', value: 26, scale: 15 },
+        { label: '大', value: 32, scale: 18 },
+        { label: '特大', value: 40, scale: 21 },
+      ],
       collapsed: false,
       dragging: false,
       dragMoved: false,

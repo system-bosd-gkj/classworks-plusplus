@@ -30,13 +30,12 @@
             </v-card-item>
             <v-card-text>
               <p class="text-body-2 mb-3">
-                我是Classworks的开发者孙悟元，是一名高二的中国在校学生。Classworks
-                是一个完全开源免费的项目。如果可以，欢迎打赏。
+                Classworks++ 是完全开源免费的项目，长期维护需要不少时间与精力。如果可以，欢迎通过爱发电支持我们。
               </p>
               <div class="mt-4">
                 <v-btn
                   append-icon="mdi-heart"
-                  aria-label="Support Classworks on Aifadian"
+                  aria-label="在爱发电支持 Classworks++"
                   class="text-none"
                   color="pink"
                   rounded="xl"
@@ -66,28 +65,31 @@
               </v-btn>
               <v-btn
                 color="primary"
-                href="https://qm.qq.com/q/qNBX4ZZVeg"
+                :href="qqGroupLink"
+                prepend-icon="mdi-account-multiple"
+                target="_blank"
+                variant="tonal"
+              >
+                交流群 {{ qqGroupNumber }}
+              </v-btn>
+              <v-btn
+                :href="qqChatLink"
                 prepend-icon="mdi-qqchat"
                 target="_blank"
                 variant="tonal"
               >
-                QQ 群
+                QQ {{ qqNumber }}
               </v-btn>
               <v-btn
-                href="https://github.com/ClassworksDev/Classworks"
+                :href="githubRepoUrl"
                 prepend-icon="mdi-github"
                 target="_blank"
                 variant="text"
               >
-                前端
+                GitHub 仓库
               </v-btn>
-              <v-btn
-                href="https://github.com/ClassworksDev/ClassworksServer"
-                prepend-icon="mdi-github"
-                target="_blank"
-                variant="text"
-              >
-                后端
+              <v-btn :href="mailtoLink" prepend-icon="mdi-email" variant="text">
+                {{ contactEmail }}
               </v-btn>
             </div>
 
@@ -222,26 +224,35 @@
                       size="small"
                       color="primary"
                       variant="elevated"
-                      prepend-icon="mdi-message-alert"
+                      prepend-icon="mdi-github"
                       block
-                      @click="openFeedback"
+                      :href="githubIssueUrl"
+                      target="_blank"
                     >
-                      发送错误反馈到 Sentry
+                      通过 GitHub 提交反馈
                     </v-btn>
                   </div>
                   <h4 class="text-subtitle-1 mb-2">反馈渠道</h4>
                   <v-list lines="one" class="bg-transparent">
-                    <v-list-item :href="qqGroupLink" target="_blank" prepend-icon="mdi-qqchat">
-                      <v-list-item-title>QQ群 ({{ qqGroupNumber }})</v-list-item-title>
-                      <v-list-item-subtitle>964979747</v-list-item-subtitle>
+                    <v-list-item
+                      :href="qqGroupLink"
+                      prepend-icon="mdi-account-multiple"
+                      target="_blank"
+                    >
+                      <v-list-item-title>QQ 交流群 ({{ qqGroupNumber }})</v-list-item-title>
+                      <v-list-item-subtitle>点击链接加入群聊</v-list-item-subtitle>
+                    </v-list-item>
+                    <v-list-item :href="qqChatLink" target="_blank" prepend-icon="mdi-qqchat">
+                      <v-list-item-title>QQ ({{ qqNumber }})</v-list-item-title>
+                      <v-list-item-subtitle>{{ qqNumber }}</v-list-item-subtitle>
                     </v-list-item>
                     <v-list-item :href="githubIssueUrl" target="_blank" prepend-icon="mdi-github">
                       <v-list-item-title>GitHub Issue</v-list-item-title>
-                      <v-list-item-subtitle>ZeroCatDev/Classworks</v-list-item-subtitle>
+                      <v-list-item-subtitle>{{ githubRepoName }}</v-list-item-subtitle>
                     </v-list-item>
                     <v-list-item :href="mailtoLink" target="_blank" prepend-icon="mdi-email">
                       <v-list-item-title>邮件</v-list-item-title>
-                      <v-list-item-subtitle>sun@wuyuan.dev</v-list-item-subtitle>
+                      <v-list-item-subtitle>{{ contactEmail }}</v-list-item-subtitle>
                     </v-list-item>
                   </v-list>
                 </v-card-text>
@@ -253,7 +264,11 @@
             </v-dialog>
 
             <p class="text-caption text-medium-emphasis">
-              Copyright © {{ new Date().getFullYear() }} Sunwuyuan
+              Copyright © {{ new Date().getFullYear() }} 龚楷竣 · 基于
+              <a class="text-primary" href="https://github.com/ZeroCatDev/Classworks" target="_blank"
+                >Classworks</a
+              >
+              二次开发（原作者 Sunwuyuan）
             </p>
           </div>
         </v-col>
@@ -277,8 +292,13 @@ export default {
     const debugIdInput = ref('')
     const visitorLoading = ref(false)
     const copyOk = ref(false)
-    const qqGroupNumber = '964979747'
-    const qqGroupLink = 'https://qm.qq.com/q/T6qImKJjGi'
+    const qqNumber = '2181269824'
+    const qqGroupNumber = '1138521787'
+    const qqGroupLink = 'https://qm.qq.com/q/CXkh0ui41w'
+    const qqChatLink = 'https://wpa.qq.com/msgrd?v=3&uin=2181269824&site=qq&menu=yes'
+    const contactEmail = 'm13625749184@163.com'
+    const githubRepoUrl = 'https://github.com/system-bosd-gkj/classworks-plusplus'
+    const githubRepoName = 'system-bosd-gkj/classworks-plusplus'
     const router = useRouter()
 
     const loadDependencies = () => {
@@ -387,7 +407,7 @@ export default {
     })
 
     const githubIssueUrl = computed(() => {
-      const base = 'https://github.com/ZeroCatDev/Classworks/issues/new'
+      const base = 'https://github.com/system-bosd-gkj/classworks-plusplus/issues/new'
       const title = encodeURIComponent('问题报告')
       const body = encodeURIComponent(reportBody.value)
       return `${base}?title=${title}&body=${body}`
@@ -396,20 +416,11 @@ export default {
     const mailtoLink = computed(() => {
       const subject = encodeURIComponent('Classworks 问题报告')
       const body = encodeURIComponent(reportBody.value)
-      return `mailto:sun@wuyuan.dev?subject=${subject}&body=${body}`
+      return `mailto:${contactEmail}?subject=${subject}&body=${body}`
     })
 
-    const openFeedback = () => {
-      // 打开反馈对话框
-      // if (typeof window.openSentryFeedback === 'function') {
-      //  window.openSentryFeedback();
-      // } else {
-      console.warn('Sentry Feedback 功能不可用')
-      //}
-    }
-
     const openDonationLink = () => {
-      window.open('https://afdian.com/a/wydev', '_blank')
+      window.open('https://afdian.com/a/classworksplus', '_blank')
     }
 
     onMounted(() => {
@@ -423,13 +434,17 @@ export default {
       debugIdInput,
       visitorLoading,
       copyOk,
+      qqNumber,
       qqGroupNumber,
       qqGroupLink,
+      qqChatLink,
+      contactEmail,
+      githubRepoUrl,
+      githubRepoName,
       goToDebug,
       reloadVisitorId,
       openReportDialog,
       copyEnvInfo,
-      openFeedback,
       openDonationLink,
       envBoxText,
       envInfo,

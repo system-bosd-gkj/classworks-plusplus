@@ -256,6 +256,13 @@ const settingsDefinitions = {
     icon: 'mdi-clock-fast',
     // 启用后，迟到的人数也会计入出勤人数
   },
+  'display.showAttendance': {
+    type: 'boolean',
+    default: false,
+    description: '显示出勤统计（侧栏与出勤卡片）',
+    icon: 'mdi-account-check',
+    // 默认关闭：不显示右侧出勤侧栏，也不添加移动端出勤卡片；需要时可在显示设置中开启
+  },
   'display.toolbarAutoMinimize': {
     type: 'boolean',
     default: true,
@@ -411,7 +418,7 @@ const settingsDefinitions = {
   },
   'layout.cardGap': {
     type: 'number',
-    default: 16,
+    default: 10,
     validate: (value) => value >= 0 && value <= 40,
     description: '作业本卡片间距（px，0 为紧贴）',
     icon: 'mdi-view-grid-outline',
@@ -777,6 +784,18 @@ class SettingsManagerClass {
       if (!(key in this.settingsCache)) {
         this.settingsCache[key] = definition.default
       }
+    }
+
+    // 旧的 KV 地址迁移到新的 Pages 代理地址
+    const LEGACY_KV_SERVERS = [
+      'https://kv-service.wuyuan.dev',
+      'https://kv.houlang.cloud',
+    ]
+    const storedDomain = String(this.settingsCache['server.domain'] || '')
+      .trim()
+      .replace(/\/+$/, '')
+    if (LEGACY_KV_SERVERS.includes(storedDomain)) {
+      this.settingsCache['server.domain'] = DEFAULT_KV_SERVER
     }
 
     return this.settingsCache

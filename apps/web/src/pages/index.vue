@@ -1,5 +1,5 @@
 <template>
-  <v-app-bar v-if="!state.compactMode" class="no-select">
+  <v-app-bar v-if="!state.compactMode" class="no-select" :style="appBarDragStyle">
     <v-app-bar-title>
       {{ shouldShowInit ? 'Classworks++ 作业板' : titleText }}
     </v-app-bar-title>
@@ -48,6 +48,35 @@
         @click="$refs.messageLog.drawer = true"
       />
       <v-btn icon="mdi-cog" variant="text" @click="$router.push('/settings')" />
+      <!-- 桌面版自绘窗口按钮 -->
+      <template v-if="isDesktopApp">
+        <v-divider class="mx-2" vertical />
+        <v-btn
+          class="desktop-no-drag"
+          icon="mdi-window-minimize"
+          size="small"
+          variant="text"
+          title="最小化"
+          @click="desktopWindowAction('minimize')"
+        />
+        <v-btn
+          class="desktop-no-drag"
+          icon="mdi-window-maximize"
+          size="small"
+          variant="text"
+          title="最大化"
+          @click="desktopWindowAction('maximize')"
+        />
+        <v-btn
+          class="desktop-no-drag"
+          color="error"
+          icon="mdi-window-close"
+          size="small"
+          variant="text"
+          title="关闭"
+          @click="desktopWindowAction('close')"
+        />
+      </template>
     </template>
   </v-app-bar>
   <!-- 初始化选择卡片，仅在首页且需要授权时显示；不影响顶栏 -->
@@ -262,7 +291,7 @@
 
     <!-- 出勤统计区域 -->
     <attendance-sidebar
-      v-if="!isMobile"
+      v-if="!isMobile && showAttendance"
       :student-list="state.studentList"
       :attendance="state.boardData.attendance"
       :is-editing-disabled="isEditingDisabled"
@@ -817,6 +846,13 @@ export default {
   },
 
   computed: {
+    // 运行在 CWD 桌面端时，顶栏即窗口标题栏
+    isDesktopApp() {
+      return typeof window !== 'undefined' && Boolean(window.classworksDesktop?.isDesktop)
+    },
+    appBarDragStyle() {
+      return this.isDesktopApp ? { '-webkit-app-region': 'drag' } : {}
+    },
     isMobile() {
       // 如果启用了强制一体机UI模式，返回false（使用桌面UI）
       const forceDesktopMode = getSetting('display.forceDesktopMode')
@@ -874,7 +910,7 @@ export default {
       const futureHomework = getFutureHomeworkFor(this.state.dateString)
 
       // 如果是移动端，添加出勤卡片
-      if (this.isMobile) {
+      if (this.isMobile && this.showAttendance) {
         items.push({
           key: 'attendance-card',
           name: '出勤统计',
@@ -1080,6 +1116,11 @@ export default {
     },
     showAntiScreenBurnCard() {
       return getSetting('display.showAntiScreenBurnCard')
+    },
+    showAttendance() {
+      // 依赖 settingsTick 使其在设置变更时重新计算
+      void this.settingsTick
+      return getSetting('display.showAttendance') === true
     },
     showTestCardButton() {
       return getSetting('developer.enabled')
@@ -1308,6 +1349,9 @@ export default {
   },
 
   methods: {
+    desktopWindowAction(action) {
+      window.classworksDesktop?.windowControl?.(action)
+    },
     // 加载设备/命名空间信息（仅云端模式）
     async loadDeviceInfo() {
       try {
@@ -2941,6 +2985,11 @@ export default {
 /* 底部悬浮工具栏会遮挡最后一排按钮，预留安全距离 */
 .main-window {
   padding-bottom: 96px;
+}
+
+/* 桌面版自绘窗口按钮不参与窗口拖动 */
+.desktop-no-drag {
+  -webkit-app-region: no-drag;
 }
 
 /* 紧凑模式：隐藏顶栏后课表直接贴顶，四周留白压到最小 */

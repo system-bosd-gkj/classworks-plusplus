@@ -11,20 +11,48 @@
     </div>
 
     <div class="unfinished-grid">
-      <div v-for="(book, bookIndex) in books" :key="`${book.name}-${bookIndex}`" class="unfinished-card">
-        <div class="d-flex align-center mb-2">
+      <div
+        v-for="(book, bookIndex) in books"
+        :key="`${book.name}-${bookIndex}`"
+        class="unfinished-card"
+        :class="{ 'unfinished-card--collapsed': book.collapsed }"
+      >
+        <div class="unfinished-card__head">
           <span class="unfinished-card__name">{{ book.name }}</span>
-          <span class="unfinished-card__count">{{ book.ids.length }} 人</span>
+          <span class="unfinished-card__count">{{ book.ids.length }} 人未交</span>
           <v-spacer />
           <v-btn
+            :icon="book.collapsed ? 'mdi-chevron-down' : 'mdi-chevron-up'"
+            size="x-small"
+            variant="text"
+            :title="book.collapsed ? '展开' : '收起'"
+            @click.stop="toggleCollapse(bookIndex)"
+          />
+          <v-btn
+            v-if="!book.collapsed"
             icon="mdi-close"
             size="x-small"
             variant="text"
             title="删除此作业本"
-            @click="removeBook(bookIndex)"
+            @click.stop="removeBook(bookIndex)"
           />
         </div>
-        <div class="unfinished-card__ids">
+
+        <div v-if="book.collapsed" class="unfinished-card__marquee">
+          <div class="unfinished-card__track">
+            <span v-for="id in book.ids" :key="`a-${id}`" class="unfinished-card__tag">{{ id }}</span>
+            <span
+              v-for="id in book.ids"
+              :key="`b-${id}`"
+              class="unfinished-card__tag"
+              aria-hidden="true"
+            >
+              {{ id }}
+            </span>
+          </div>
+        </div>
+
+        <div v-else class="unfinished-card__ids">
           <v-chip
             v-for="id in book.ids"
             :key="id"
@@ -198,6 +226,7 @@ export default {
         .map((book) => ({
           name: String(book.name || '未完成作业'),
           ids: Array.isArray(book.ids) ? book.ids.map(String).filter(Boolean) : [],
+          collapsed: Boolean(book.collapsed),
         }))
     },
     load() {
@@ -215,6 +244,7 @@ export default {
         const plain = this.books.map((book) => ({
           name: book.name,
           ids: (book.ids || []).filter(Boolean),
+          collapsed: Boolean(book.collapsed),
         }))
         localStorage.setItem(this.storageKey, JSON.stringify(plain))
       } catch {
@@ -238,6 +268,11 @@ export default {
     },
     removeBook(index) {
       this.books.splice(index, 1)
+    },
+    toggleCollapse(index) {
+      const book = this.books[index]
+      if (!book) return
+      book.collapsed = !book.collapsed
     },
     removeId(bookIndex, id) {
       const book = this.books[bookIndex]
@@ -264,15 +299,70 @@ export default {
 <style scoped>
 .unfinished-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
   gap: 12px;
 }
 
 .unfinished-card {
-  padding: 12px 14px;
-  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 156px;
+  padding: 14px 16px;
+  border-radius: 16px;
   background: rgba(var(--v-theme-warning), 0.1);
   border: 1px solid rgba(var(--v-theme-warning), 0.26);
+  transition: min-height 0.2s ease;
+}
+
+/* 收起后变成一条细长方形，学号自动滚动 */
+.unfinished-card--collapsed {
+  grid-column: 1 / -1;
+  min-height: 0;
+  padding: 8px 16px;
+}
+
+.unfinished-card__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.unfinished-card--collapsed .unfinished-card__head {
+  margin-bottom: 0;
+}
+
+.unfinished-card__marquee {
+  margin-top: 6px;
+  overflow: hidden;
+  mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent);
+}
+
+.unfinished-card__track {
+  display: inline-flex;
+  gap: 14px;
+  white-space: nowrap;
+  animation: unfinished-marquee 14s linear infinite;
+}
+
+.unfinished-card:hover .unfinished-card__track {
+  animation-play-state: paused;
+}
+
+.unfinished-card__tag {
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--v-theme-warning));
+}
+
+@keyframes unfinished-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
 }
 
 .unfinished-card__name {

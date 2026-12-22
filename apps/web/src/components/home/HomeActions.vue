@@ -95,7 +95,7 @@
         <p><b>外观</b>：右下角悬浮工具栏可切换主题、字号、字体与强调色。</p>
         <p><b>快捷键</b>：F11 全屏；桌面版 F12 打开开发者工具。</p>
         <p><b>数据</b>：本机缓存保存在浏览器/桌面版数据目录中，卸载程序不会删除作业数据。</p>
-        <p><b>桌面版</b>：更多 → CDI 下载，可获取 Windows 桌面壳与离线 U 盘版打包说明。</p>
+        <p><b>桌面版</b>：更多 → CWD 下载，直接下载单文件 EXE（Windows 便携版）。</p>
       </v-card-text>
       <v-card-actions>
         <v-spacer />
@@ -124,6 +124,9 @@
 </template>
 
 <script>
+const CWD_DOWNLOAD_URL =
+  'https://github.com/system-bosd-gkj/classworks-plusplus/releases/download/cwd-202612-beta2/ClassworksDesktop-Setup-1.1.0.exe'
+
 const USAGE_KEY = 'classworks-home-action-usage'
 const FREQUENT_COUNT = 4
 
@@ -187,6 +190,10 @@ export default {
     }
   },
   computed: {
+    // CWD 桌面端内不展示网页版的下载 / PWA 入口
+    isDesktopApp() {
+      return typeof window !== 'undefined' && Boolean(window.classworksDesktop?.isDesktop)
+    },
     allActions() {
       const list = [
         this.synced
@@ -323,13 +330,15 @@ export default {
           run: () => this.$emit('export-board', 'jpeg'),
         },
       )
-      list.push({
-        id: 'pwa',
-        title: 'PWA 版本',
-        icon: 'mdi-update',
-        color: 'blue-grey',
-        run: () => this.$emit('open-pwa'),
-      })
+      if (!this.isDesktopApp) {
+        list.push({
+          id: 'pwa',
+          title: 'PWA 版本',
+          icon: 'mdi-update',
+          color: 'blue-grey',
+          run: () => this.$emit('open-pwa'),
+        })
+      }
       if (this.showTestCardButton) {
         list.push({
           id: 'test-card',
@@ -339,13 +348,15 @@ export default {
           run: () => this.$emit('add-test-card'),
         })
       }
-      list.push({
-        id: 'cdi-download',
-        title: 'CDI 下载',
-        icon: 'mdi-microsoft-windows',
-        color: 'blue-darken-2',
-        run: () => this.$router.push('/download'),
-      })
+      if (!this.isDesktopApp) {
+        list.push({
+          id: 'cwd-download',
+          title: 'CWD 下载',
+          icon: 'mdi-download',
+          color: 'indigo-darken-2',
+          run: () => this.downloadCwd(),
+        })
+      }
       list.push({
         id: 'help',
         title: '帮助',
@@ -411,6 +422,16 @@ export default {
     },
     openMore() {
       this.moreOpen = true
+    },
+    // CWD（Classworks++ Desktop）单文件便携版，从 GitHub Release 直接下载一个 EXE
+    downloadCwd() {
+      const link = document.createElement('a')
+      link.href = CWD_DOWNLOAD_URL
+      link.rel = 'noopener'
+      link.download = 'ClassworksDesktop.exe'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
     },
     flip(delta) {
       const next = this.page + delta

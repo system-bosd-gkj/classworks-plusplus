@@ -252,13 +252,13 @@
           <v-card-title class="text-subtitle-1">
             {{ subject.name }}
           </v-card-title>
-          <v-card-text class="text-center">
+          <v-card-text class="empty-subject-body">
             <template v-if="isReadOnlyToken">
-              <v-icon color="grey" size="small"> mdi-cancel </v-icon>
+              <v-icon color="grey" size="24"> mdi-cancel </v-icon>
               <div class="text-caption text-grey">当日无作业</div>
             </template>
             <template v-else>
-              <v-icon color="grey" size="small"> mdi-plus </v-icon>
+              <v-icon color="grey" size="24"> mdi-plus </v-icon>
               <div class="text-caption text-grey">点击添加作业</div>
             </template>
           </v-card-text>
@@ -678,6 +678,11 @@ export default {
           .map((entry) => entry.key)
       }
       event.preventDefault()
+      try {
+        event.currentTarget?.setPointerCapture?.(event.pointerId)
+      } catch {
+        /* 部分触屏浏览器不支持指针捕获 */
+      }
       this.manageDragKey = item.key
       this.dragItemName = item.name || item.key
       this.dragPointer = { x: event.clientX, y: event.clientY }
@@ -867,7 +872,7 @@ export default {
 
       // Formula: span = ceil((contentHeight + gap) / (rowHeight + gap))
       // 额外留 12px 余量，吸收外边距/字体加载造成的测量误差，避免卡片重叠
-      const rowSpan = Math.ceil((contentHeight + rowGap + 12) / (rowHeight + rowGap))
+      const rowSpan = Math.ceil((contentHeight + rowGap) / (rowHeight + rowGap))
       const nextRowEnd = `span ${rowSpan}`
 
       // 只在跨度真正变化时写入，避免 ResizeObserver 反复触发导致卡片抖动
@@ -998,6 +1003,23 @@ export default {
 </script>
 
 <style scoped>
+/* 空科目卡片：保持横向矩形，避免占用过多纵向空间 */
+.empty-subject-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 104px;
+}
+
+.empty-subject-body {
+  display: flex;
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 4px 16px 16px !important;
+}
+
 .homework-list {
   padding: 0;
 }
@@ -1073,7 +1095,7 @@ export default {
 
 /* 紧凑模式：隐藏时间卡片，压缩但不贴字：保留最小呼吸间距 */
 .grid-compact {
-  gap: calc(var(--cw-card-gap, 16px) * 0.5) !important;
+  gap: calc(var(--cw-card-gap, 10px) * 0.5) !important;
   padding: 0 2px;
 }
 

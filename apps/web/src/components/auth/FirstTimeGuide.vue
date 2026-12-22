@@ -4,15 +4,6 @@
     <v-progress-linear :model-value="(currentStep / totalSteps) * 100" color="primary" height="6" />
 
     <v-card-text class="pa-8">
-      <!-- 步骤 1: 欢迎 -->
-      <div v-show="currentStep === 1" class="step-content">
-        <div class="text-center mb-6">
-          <v-icon class="mb-4" color="primary" size="80"> mdi-hand-wave </v-icon>
-          <h2 class="text-h4 mb-3">欢迎使用 Classworks++</h2>
-          <p class="text-body-1 text-medium-emphasis">适用于班级大屏的作业板小工具</p>
-        </div>
-      </div>
-
       <!-- 步骤 2: Classworks 和 KV 的关系图 -->
       <div v-show="currentStep === 2" class="step-content">
         <h3 class="text-h5 mb-6 text-center">Classworks++ 和 Classworks KV 的关系</h3>
@@ -344,7 +335,7 @@
 
     <!-- 底部操作按钮 -->
     <v-card-actions class="pa-6 pt-0">
-      <v-btn v-if="currentStep > 1" size="large" variant="text" @click="prevStep">
+      <v-btn v-if="currentStep > 2" size="large" variant="text" @click="prevStep">
         <v-icon start> mdi-chevron-left </v-icon>
         上一步
       </v-btn>
@@ -381,7 +372,7 @@ import { v4 as uuidv4 } from 'uuid'
 
 const emit = defineEmits(['close', 'success'])
 const kvserverurl = getSetting('server.authDomain')
-const currentStep = ref(1)
+const currentStep = ref(2)
 const totalSteps = 5
 const storageType = ref('')
 
@@ -400,7 +391,7 @@ const nextStep = () => {
 }
 
 const prevStep = () => {
-  if (currentStep.value > 1) {
+  if (currentStep.value > 2) {
     currentStep.value--
   }
 }

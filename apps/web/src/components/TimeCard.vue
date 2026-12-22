@@ -1,26 +1,30 @@
 <template>
   <v-card
     class="time-card"
+    :class="{ 'time-card--urgent': cardCountdownUrgent }"
     elevation="2"
     border
     rounded="xl"
     height="100%"
     style="cursor: pointer"
-    @click="showFullscreen = true"
+    @click="handleCardClick"
+    @contextmenu.prevent="openModeMenu"
+    @touchstart.passive="onCardTouchStart"
+    @touchmove.passive="cancelLongPress"
+    @touchend="cancelLongPress"
+    @touchcancel="cancelLongPress"
   >
     <v-card-text class="pa-6 d-flex flex-column" style="height: 100%">
       <div class="d-flex align-center" style="gap: 16px">
         <!-- 左侧：时间显示 -->
         <div class="flex-grow-1">
           <div class="time-display" :style="timeStyle">
-            {{ timeString
-            }}<span class="seconds-text" :style="secondsStyle">{{ secondsString }}</span
-            ><span v-if="use12hClock" class="ampm-text" :style="secondsStyle">
-              {{ amPmString }}</span
-            >
+            {{ cardPrimary }}<span v-if="cardSecondary" class="seconds-text" :style="secondsStyle">{{
+              cardSecondary
+            }}</span>
           </div>
           <div class="date-line mt-3" :style="dateStyle">
-            {{ dateString }} {{ weekdayString }} {{ periodOfDay }}
+            {{ cardCaption }}
           </div>
         </div>
 
@@ -187,6 +191,106 @@
           >
             授权并开始
           </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+    <!-- 右键 / 长按：卡片形态切换 -->
+    <v-menu v-model="modeMenuOpen" :position-x="menuX" :position-y="menuY" absolute offset-y>
+      <v-list density="compact" min-width="190">
+        <v-list-item
+          v-for="item in cardModeItems"
+          :key="item.value"
+          :active="cardMode === item.value"
+          :prepend-icon="item.icon"
+          :title="item.title"
+          @click="chooseCardMode(item.value)"
+        />
+        <v-divider />
+        <v-list-item prepend-icon="mdi-cog-outline" title="配置时间" @click="openModeConfig" />
+      </v-list>
+    </v-menu>
+
+    <!-- 倒计时时间配置 -->
+    <v-dialog v-model="countdownConfigOpen" max-width="420">
+      <v-card rounded="xl">
+        <v-card-title class="d-flex align-center">
+          <v-icon class="mr-2" color="primary"> mdi-timer-sand </v-icon>
+          配置倒计时
+        </v-card-title>
+        <v-card-text>
+          <div class="d-flex ga-3">
+            <v-text-field
+              v-model.number="countdownHours"
+              density="comfortable"
+              hide-details
+              label="时"
+              min="0"
+              max="99"
+              type="number"
+              variant="outlined"
+            />
+            <v-text-field
+              v-model.number="countdownMinutes"
+              density="comfortable"
+              hide-details
+              label="分"
+              min="0"
+              max="59"
+              type="number"
+              variant="outlined"
+            />
+            <v-text-field
+              v-model.number="countdownSeconds"
+              density="comfortable"
+              hide-details
+              label="秒"
+              min="0"
+              max="59"
+              type="number"
+              variant="outlined"
+            />
+          </div>
+          <div class="d-flex flex-wrap ga-2 mt-4">
+            <v-chip
+              v-for="preset in countdownPresets"
+              :key="preset.label"
+              size="small"
+              variant="tonal"
+              @click="applyCountdownPreset(preset)"
+            >
+              {{ preset.label }}
+            </v-chip>
+          </div>
+        </v-card-text>
+        <v-card-actions class="px-6 pb-4">
+          <v-btn variant="text" @click="countdownConfigOpen = false">取消</v-btn>
+          <v-spacer />
+          <v-btn color="primary" variant="flat" @click="saveCountdownConfig">保存</v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- 闹钟时间配置 -->
+    <v-dialog v-model="alarmConfigOpen" max-width="380">
+      <v-card rounded="xl">
+        <v-card-title class="d-flex align-center">
+          <v-icon class="mr-2" color="primary"> mdi-alarm </v-icon>
+          配置闹钟
+        </v-card-title>
+        <v-card-text>
+          <v-text-field
+            v-model="alarmTimeInput"
+            density="comfortable"
+            hide-details
+            label="每天响铃时间"
+            type="time"
+            variant="outlined"
+          />
+        </v-card-text>
+        <v-card-actions class="px-6 pb-4">
+          <v-btn variant="text" @click="alarmConfigOpen = false">取消</v-btn>
+          <v-spacer />
+          <v-btn color="primary" variant="flat" @click="saveAlarmConfig">保存</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
@@ -591,6 +695,7 @@ import { noiseService } from '@wydev/noise-core'
 import { defineAsyncComponent } from 'vue'
 import dataProvider from '@/utils/dataProvider'
 import { ensureTimeSync, getSyncedNow } from '@/utils/timeSync'
+import { checkOnline } from '@/utils/networkStatus'
 
 const NoiseMonitorDetail = defineAsyncComponent(() => import('@/components/NoiseMonitorDetail.vue'))
 
@@ -615,6 +720,24 @@ export default {
       use12hClock: false,
       // 全屏模式切换
       fullscreenMode: 'clock',
+      // 卡片形态：clock / countdown / stopwatch / alarm（右键或长按切换）
+      cardMode: 'clock',
+      cardModeItems: [
+        { value: 'clock', title: '转换为时钟', icon: 'mdi-clock-outline' },
+        { value: 'countdown', title: '转换为倒计时', icon: 'mdi-timer-sand' },
+        { value: 'stopwatch', title: '转换为秒表', icon: 'mdi-timer-outline' },
+        { value: 'alarm', title: '转换为闹钟', icon: 'mdi-alarm' },
+      ],
+      modeMenuOpen: false,
+      menuX: 0,
+      menuY: 0,
+      longPressTimer: null,
+      countdownConfigOpen: false,
+      alarmConfigOpen: false,
+      alarmTimeInput: '07:30',
+      alarmAt: 0,
+      alarmRinging: false,
+      cardAutoRevertAt: 0,
       // 工具栏自动隐藏
       toolbarVisible: true,
       toolbarTimer: null,
@@ -677,6 +800,59 @@ export default {
     }
   },
   computed: {
+    // 卡片当前形态下的主显示文字
+    cardPrimary() {
+      if (this.cardMode === 'countdown') {
+        if (this.countdownRemaining <= 0) return '00:00'
+        const total = Math.ceil(this.countdownRemaining / 1000)
+        const h = Math.floor(total / 3600)
+        const m = Math.floor((total % 3600) / 60)
+        const s = total % 60
+        const mm = String(m).padStart(2, '0')
+        const ss = String(s).padStart(2, '0')
+        return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+      }
+      if (this.cardMode === 'stopwatch') {
+        const total = Math.floor(this.stopwatchElapsed / 1000)
+        const h = Math.floor(total / 3600)
+        const m = Math.floor((total % 3600) / 60)
+        const s = total % 60
+        const mm = String(m).padStart(2, '0')
+        const ss = String(s).padStart(2, '0')
+        return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
+      }
+      if (this.cardMode === 'alarm') {
+        return this.alarmAt ? this.alarmTimeInput : '--:--'
+      }
+      return this.timeString
+    },
+    cardSecondary() {
+      if (this.cardMode !== 'clock') return ''
+      return `${this.secondsString}${this.use12hClock ? ` ${this.amPmString}` : ''}`
+    },
+    cardCaption() {
+      if (this.cardMode === 'countdown') {
+        if (this.cardCountdownUrgent) return '倒计时 · 最后 1 分钟'
+        if (this.countdownRemaining > 0) {
+          return this.countdownRunning ? '倒计时进行中 · 右键切换' : '倒计时已暂停 · 点击开始'
+        }
+        return '倒计时 · 点击配置'
+      }
+      if (this.cardMode === 'stopwatch') {
+        return this.stopwatchRunning ? '秒表计时中 · 点击停止' : '秒表 · 点击开始'
+      }
+      if (this.cardMode === 'alarm') {
+        return this.alarmAt ? '闹钟已开启 · 右键切换' : '闹钟 · 点击配置'
+      }
+      return `${this.dateString} ${this.weekdayString} ${this.periodOfDay}`
+    },
+    cardCountdownUrgent() {
+      return (
+        this.cardMode === 'countdown' &&
+        this.countdownRemaining > 0 &&
+        this.countdownRemaining <= 60 * 1000
+      )
+    },
     timeString() {
       const hours = this.now.getHours()
       const m = String(this.now.getMinutes()).padStart(2, '0')
@@ -856,7 +1032,9 @@ export default {
   },
   async mounted() {
     this.loadSettings()
-    this.loadBingWallpaper()
+    // 低端设备上延后到空闲时再拉壁纸，避免拖慢首屏
+    const schedule = window.requestIdleCallback || ((cb) => setTimeout(cb, 4000))
+    schedule(() => this.loadBingWallpaper())
     ensureTimeSync()
     this.startTimer()
     this.unwatch = watchSettings(() => {
@@ -916,6 +1094,7 @@ export default {
         /* ignore cache errors */
       }
       try {
+        if (!(await checkOnline())) return
         const res = await fetch(
           'https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=zh-CN',
         )
@@ -948,6 +1127,8 @@ export default {
       this.now = getSyncedNow()
       this.timer = setInterval(() => {
         this.now = getSyncedNow()
+        this.checkAlarm()
+        this.checkCardAutoRevert()
       }, 1000)
     },
     stopTimer() {
@@ -969,6 +1150,158 @@ export default {
       if (this.toolbarTimer) {
         clearTimeout(this.toolbarTimer)
         this.toolbarTimer = null
+      }
+    },
+
+    // ---- 卡片形态切换（右键 / 长按） ----
+    openModeMenu(event) {
+      const point = event?.touches?.[0] || event?.changedTouches?.[0] || event
+      this.openModeMenuAt(point?.clientX ?? 0, point?.clientY ?? 0)
+    },
+    openModeMenuAt(x, y) {
+      this.cancelLongPress()
+      this.menuX = x
+      this.menuY = y
+      this.modeMenuOpen = true
+    },
+    onCardTouchStart(event) {
+      const point = event.touches?.[0]
+      if (!point) return
+      this.cancelLongPress()
+      this.longPressTimer = setTimeout(() => {
+        this.openModeMenuAt(point.clientX, point.clientY)
+      }, 600)
+    },
+    cancelLongPress() {
+      if (this.longPressTimer) {
+        clearTimeout(this.longPressTimer)
+        this.longPressTimer = null
+      }
+    },
+    chooseCardMode(value) {
+      this.modeMenuOpen = false
+      this.cardAutoRevertAt = 0
+      if (value === 'countdown') {
+        this.cardMode = 'countdown'
+        this.countdownConfigOpen = true
+        return
+      }
+      if (value === 'alarm') {
+        this.cardMode = 'alarm'
+        this.alarmConfigOpen = true
+        return
+      }
+      if (value === 'stopwatch') {
+        this.cardMode = 'stopwatch'
+        this.resetStopwatch()
+        return
+      }
+      // 回到时钟
+      this.cardMode = 'clock'
+      this.countdownRunning = false
+      this.countdownRemaining = 0
+      this.countdownTotal = 0
+      this.clearCountdownTimer()
+      this.resetStopwatch()
+      this.alarmAt = 0
+      this.alarmRinging = false
+    },
+    openModeConfig() {
+      this.modeMenuOpen = false
+      if (this.cardMode === 'countdown') this.countdownConfigOpen = true
+      else if (this.cardMode === 'alarm') this.alarmConfigOpen = true
+      else if (this.cardMode === 'stopwatch') this.resetStopwatch()
+    },
+    saveCountdownConfig() {
+      const hours = Math.min(99, Math.max(0, Number(this.countdownHours) || 0))
+      const minutes = Math.min(59, Math.max(0, Number(this.countdownMinutes) || 0))
+      const seconds = Math.min(59, Math.max(0, Number(this.countdownSeconds) || 0))
+      this.countdownHours = hours
+      this.countdownMinutes = minutes
+      this.countdownSeconds = seconds
+      const totalMs = (hours * 3600 + minutes * 60 + seconds) * 1000
+      if (totalMs <= 0) {
+        this.$message?.warning?.('请先设置倒计时时长')
+        return
+      }
+      this.cardMode = 'countdown'
+      this.countdownRunning = false
+      this.clearCountdownTimer()
+      this.countdownTotal = totalMs
+      this.countdownRemaining = totalMs
+      this.countdownConfigOpen = false
+      this.cardAutoRevertAt = 0
+    },
+    saveAlarmConfig() {
+      const matched = /^(\d{1,2}):(\d{2})$/.exec(String(this.alarmTimeInput || '').trim())
+      if (!matched) {
+        this.$message?.warning?.('请选择闹钟时间')
+        return
+      }
+      const hours = Math.min(23, Number(matched[1]))
+      const minutes = Math.min(59, Number(matched[2]))
+      this.alarmTimeInput = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`
+      const target = new Date(this.now)
+      target.setHours(hours, minutes, 0, 0)
+      if (target.getTime() <= this.now.getTime()) target.setDate(target.getDate() + 1)
+      this.alarmAt = target.getTime()
+      this.alarmRinging = false
+      this.cardMode = 'alarm'
+      this.alarmConfigOpen = false
+    },
+    handleCardClick() {
+      if (this.modeMenuOpen) return
+      if (this.cardMode === 'countdown') {
+        if (this.countdownRemaining <= 0) {
+          if (this.countdownTotal > 0) this.countdownRemaining = this.countdownTotal
+          else {
+            this.countdownConfigOpen = true
+            return
+          }
+        }
+        if (!this.countdownRunning) this.toggleCountdown()
+        return
+      }
+      if (this.cardMode === 'stopwatch') {
+        this.toggleStopwatch()
+        return
+      }
+      if (this.cardMode === 'alarm') {
+        if (this.alarmRinging) {
+          this.alarmRinging = false
+          this.saveAlarmAgain()
+          return
+        }
+        if (!this.alarmAt) this.alarmConfigOpen = true
+        return
+      }
+      this.showFullscreen = true
+    },
+    saveAlarmAgain() {
+      const matched = /^(\d{1,2}):(\d{2})$/.exec(this.alarmTimeInput || '')
+      if (!matched) return
+      const target = new Date(this.now)
+      target.setHours(Number(matched[1]), Number(matched[2]), 0, 0)
+      if (target.getTime() <= this.now.getTime()) target.setDate(target.getDate() + 1)
+      this.alarmAt = target.getTime()
+    },
+    checkAlarm() {
+      if (!this.alarmAt || this.alarmRinging) return
+      if (Date.now() < this.alarmAt) return
+      this.alarmRinging = true
+      this.alarmAt = 0
+      playSound(defaultSingleSound)
+    },
+    checkCardAutoRevert() {
+      if (!this.cardAutoRevertAt) return
+      if (Date.now() < this.cardAutoRevertAt) return
+      this.cardAutoRevertAt = 0
+      if (this.cardMode === 'countdown') {
+        this.cardMode = 'clock'
+        this.countdownRunning = false
+        this.countdownRemaining = 0
+        this.countdownTotal = 0
+        this.clearCountdownTimer()
       }
     },
 
@@ -998,7 +1331,12 @@ export default {
         this.countdownRunning = false
         this.clearCountdownTimer()
         playSound(defaultSingleSound)
-        this.showCountdownEndedDialog()
+        if (this.cardMode === 'countdown') {
+          // 卡片形态：响铃后 1 分钟无操作自动回到时钟
+          this.cardAutoRevertAt = Date.now() + 60 * 1000
+        } else {
+          this.showCountdownEndedDialog()
+        }
       }
     },
     toggleCountdown() {
@@ -1516,6 +1854,12 @@ export default {
   white-space: nowrap;
 }
 
+/* 倒计时最后 1 分钟变红 */
+.time-card--urgent .time-display,
+.time-card--urgent .date-line {
+  color: rgb(var(--v-theme-error));
+}
+
 .seconds-text {
   font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
 }
@@ -1547,6 +1891,11 @@ export default {
   height: 100vh;
   width: 100vw;
   overflow: hidden;
+  background-color: #0a1018;
+  background-image: linear-gradient(160deg, #0a1018 0%, #16233a 100%);
+  background-size: cover;
+  background-position: center;
+  color: #fff;
 }
 
 /* 顶部工具栏 */
@@ -1596,6 +1945,17 @@ export default {
   letter-spacing: 8px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  color: #fff;
+  text-shadow: 0 8px 48px rgba(0, 0, 0, 0.55);
+}
+
+.fullscreen-tabs :deep(.v-tab) {
+  color: rgba(255, 255, 255, 0.72);
+  letter-spacing: 1px;
+}
+
+.fullscreen-tabs :deep(.v-tab--selected) {
+  color: #fff;
 }
 
 .fullscreen-seconds {
@@ -1608,8 +1968,9 @@ export default {
 
 .fullscreen-date-line {
   font-size: clamp(1rem, 3vw, 2.2rem);
-  opacity: 0.7;
+  opacity: 0.82;
   letter-spacing: 2px;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.45);
 }
 
 .fullscreen-progress {

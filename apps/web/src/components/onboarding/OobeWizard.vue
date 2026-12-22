@@ -3,220 +3,172 @@
     <v-card class="oobe-card" elevation="16" rounded="xl">
       <v-progress-linear :model-value="(step / totalSteps) * 100" color="primary" height="6" />
 
-      <!-- 步骤 1：欢迎 -->
+      <!-- 页面 1：欢迎 -->
       <v-card-text v-if="step === 1" class="oobe-body text-center">
         <v-icon class="mb-4" color="primary" size="76"> mdi-school-outline </v-icon>
-        <h2 class="text-h4 font-weight-bold mb-3">欢迎使用 Classworks++</h2>
-        <p class="text-body-1 text-medium-emphasis mb-6">
-          适用于班级大屏的作业板小工具。接下来用几步完成基础设置，之后随时可以在设置中修改。
+        <h2 class="text-h4 font-weight-bold mb-3">欢迎使用 Classworks++！</h2>
+        <p class="oobe-sub">
+          本项目是 Classworks 的二次开发版，是具有现代特性的云作业展板
         </p>
-        <div class="oobe-feature-row">
-          <div class="oobe-feature">
-            <v-icon color="primary" size="28"> mdi-clipboard-text-outline </v-icon>
-            <div class="text-body-2 mt-1">作业看板</div>
-          </div>
-          <div class="oobe-feature">
-            <v-icon color="primary" size="28"> mdi-calendar-clock </v-icon>
-            <div class="text-body-2 mt-1">课程表浮窗</div>
-          </div>
-          <div class="oobe-feature">
-            <v-icon color="primary" size="28"> mdi-cloud-sync </v-icon>
-            <div class="text-body-2 mt-1">多设备同步</div>
-          </div>
-        </div>
       </v-card-text>
 
-      <!-- 步骤 2：存储方案 -->
+      <!-- 页面 2：数据存储方式 -->
       <v-card-text v-else-if="step === 2" class="oobe-body">
-        <h3 class="text-h5 font-weight-bold mb-1">选择存储方案</h3>
-        <p class="text-body-2 text-medium-emphasis mb-4">不同方案可以随时切换，之后也能在设置里重新配置。</p>
-        <div class="oobe-options">
-          <v-card
-            v-for="option in storageOptions"
-            :key="option.value"
-            :class="['oobe-option', { 'oobe-option-active': storage === option.value }]"
-            border
-            rounded="lg"
-            @click="storage = option.value"
-          >
-            <div class="d-flex align-center">
-              <v-icon class="mr-3" color="primary" size="30"> {{ option.icon }} </v-icon>
-              <div>
-                <div class="text-subtitle-1 font-weight-bold">{{ option.title }}</div>
-                <div class="text-caption text-medium-emphasis">{{ option.desc }}</div>
-              </div>
-            </div>
-          </v-card>
+        <h3 class="oobe-title">请选择数据存储方式</h3>
+        <div class="oobe-big-options">
+          <button class="oobe-big-btn" type="button" @click="chooseCloud">
+            <v-icon class="oobe-big-icon" color="primary" size="40"> mdi-cloud-check </v-icon>
+            <span class="oobe-big-text">
+              <span class="oobe-big-title">云端</span>
+              <span class="oobe-big-desc">数据存储在 Classworks KV，支持作业云同步</span>
+            </span>
+            <v-icon class="oobe-big-arrow" size="26"> mdi-chevron-right </v-icon>
+          </button>
+
+          <button class="oobe-big-btn" type="button" @click="chooseLocal">
+            <v-icon class="oobe-big-icon" color="secondary" size="40"> mdi-laptop </v-icon>
+            <span class="oobe-big-text">
+              <span class="oobe-big-title">本地</span>
+              <span class="oobe-big-desc">数据仅本地存储，无法进行同步</span>
+            </span>
+            <v-icon class="oobe-big-arrow" size="26"> mdi-chevron-right </v-icon>
+          </button>
         </div>
       </v-card-text>
 
-      <!-- 步骤 3：个性化（可跳过） -->
+      <!-- 页面 3：KV 登录方式 -->
       <v-card-text v-else-if="step === 3" class="oobe-body">
-        <h3 class="text-h5 font-weight-bold mb-1">个性化</h3>
-        <p class="text-body-2 text-medium-emphasis mb-4">
-          这些选项都可以跳过，并在「设置」中随时调整。
-        </p>
+        <h3 class="oobe-title">请选择 KV 登录方式</h3>
+        <div class="oobe-big-options">
+          <button class="oobe-big-btn" type="button" @click="registerKvAccount">
+            <v-icon class="oobe-big-icon" color="primary" size="40"> mdi-account-plus </v-icon>
+            <span class="oobe-big-text">
+              <span class="oobe-big-title">注册一个 KV 账户</span>
+              <span class="oobe-big-desc">在新页面打开厚浪云控制台创建命名空间</span>
+            </span>
+            <v-icon class="oobe-big-arrow" size="26"> mdi-open-in-new </v-icon>
+          </button>
 
-        <div class="text-subtitle-2 mb-2">主题</div>
-        <v-btn-toggle v-model="theme" class="mb-4" color="primary" divided mandatory variant="outlined">
-          <v-btn value="classic" prepend-icon="mdi-book-open-page-variant"> 经典 </v-btn>
-          <v-btn value="liquid" prepend-icon="mdi-liquid-spot"> Liquid Glass </v-btn>
-        </v-btn-toggle>
+          <button class="oobe-big-btn" type="button" @click="openDeviceAuth">
+            <v-icon class="oobe-big-icon" color="success" size="40"> mdi-account-key </v-icon>
+            <span class="oobe-big-text">
+              <span class="oobe-big-title">用已有命名空间登录</span>
+              <span class="oobe-big-desc">输入命名空间与认证码登录</span>
+            </span>
+            <v-icon class="oobe-big-arrow" size="26"> mdi-chevron-right </v-icon>
+          </button>
 
-        <v-switch
-          v-model="timetableOn"
-          color="primary"
-          density="compact"
-          hide-details
-          label="显示顶部课程表浮窗（含天气与倒计时）"
-        />
-        <v-switch
-          v-model="hitokotoOn"
-          color="primary"
-          density="compact"
-          hide-details
-          label="显示一言卡片（手写字体）"
-        />
-
-        <v-alert class="mt-4" density="compact" type="info" variant="tonal">
-          课程表、课代表与背景图片可以在「设置」中配置，不影响现在继续。
-        </v-alert>
+          <button class="oobe-big-btn" type="button" @click="openShareLogin">
+            <v-icon class="oobe-big-icon" color="info" size="40"> mdi-share-variant </v-icon>
+            <span class="oobe-big-text">
+              <span class="oobe-big-title">分享登录</span>
+              <span class="oobe-big-desc">打开他人分享的作业板，只读查看</span>
+            </span>
+            <v-icon class="oobe-big-arrow" size="26"> mdi-chevron-right </v-icon>
+          </button>
+        </div>
+        <div class="mt-4 text-center">
+          <v-btn
+            class="oobe-small-btn"
+            size="small"
+            variant="text"
+            prepend-icon="mdi-key-chain"
+            @click="showTokenDialog = true"
+          >
+            用 token 登录（弃用）
+          </v-btn>
+        </div>
       </v-card-text>
 
-      <!-- 步骤 4：按存储方案完成配置 -->
-      <v-card-text v-else-if="step === 4" class="oobe-body">
-        <template v-if="storage === 'kv'">
-          <h3 class="text-h5 font-weight-bold mb-1">连接 Classworks KV</h3>
-          <p class="text-body-2 text-medium-emphasis mb-4">
-            输入命名空间与认证码即可登录；没有账号可以先去注册。
-          </p>
-          <v-text-field
-            v-model="namespace"
-            density="comfortable"
-            label="命名空间（Namespace）"
-            placeholder="例如 class-3-2"
-            prepend-inner-icon="mdi-database"
-            variant="outlined"
-          />
-          <v-text-field
-            v-model="authCode"
-            density="comfortable"
-            label="认证码 / 密码"
-            prepend-inner-icon="mdi-key"
-            type="password"
-            variant="outlined"
-          />
-          <div class="d-flex flex-wrap ga-2 mt-2">
-            <v-btn color="primary" prepend-icon="mdi-login" variant="flat" @click="openDeviceAuth">
-              登录 / 注册
-            </v-btn>
-            <v-btn prepend-icon="mdi-key-chain" variant="tonal" @click="showTokenDialog = true">
-              直接输入 Token
+      <!-- 页面 4：配置向导 -->
+      <v-card-text v-else class="oobe-body">
+        <h3 class="oobe-title">接下来让我们配置一下 Classworks++！</h3>
+        <p class="oobe-sub oobe-sub-left">每一项都可以先跳过，之后随时可以在「设置」里修改。</p>
+
+        <div class="oobe-config-list">
+          <div v-for="item in configItems" :key="item.key" class="oobe-config-row">
+            <v-icon class="oobe-config-icon" color="primary" size="26"> {{ item.icon }} </v-icon>
+            <div class="oobe-config-main">
+              <div class="oobe-config-title">{{ item.title }}</div>
+              <div class="oobe-config-desc">{{ item.desc }}</div>
+            </div>
+            <v-btn
+              class="oobe-config-btn"
+              size="small"
+              variant="tonal"
+              @click="openConfigDialog(item.dialog)"
+            >
+              去设置
             </v-btn>
           </div>
-          <v-alert class="mt-4" density="compact" type="info" variant="tonal">
-            也可以稍后在首页的授权界面完成配置，本次直接跳过。
-          </v-alert>
-        </template>
+        </div>
 
-        <template v-else-if="storage === 'local'">
-          <h3 class="text-h5 font-weight-bold mb-1">本地模式</h3>
-          <p class="text-body-2 text-medium-emphasis mb-4">
-            数据只保存在这台设备的浏览器中，不需要网络与账号，适合单屏使用。
-          </p>
-          <v-alert density="compact" type="warning" variant="tonal">
-            本地模式下换设备、清理浏览器数据都会丢失作业，建议定期在设置中导出备份。
-          </v-alert>
-        </template>
+        <!-- 主题设置 -->
+        <div class="oobe-theme">
+          <div class="oobe-config-title mb-2">主题设置</div>
+          <div class="d-flex flex-wrap ga-2">
+            <v-btn
+              :color="theme === 'classic' ? 'primary' : undefined"
+              :variant="theme === 'classic' ? 'flat' : 'tonal'"
+              prepend-icon="mdi-book-open-page-variant"
+              @click="selectTheme('classic')"
+            >
+              经典
+            </v-btn>
+            <v-btn
+              :color="theme === 'liquid' ? 'primary' : undefined"
+              :variant="theme === 'liquid' ? 'flat' : 'tonal'"
+              prepend-icon="mdi-liquid-spot"
+              @click="selectTheme('liquid')"
+            >
+              Liquid Glass
+            </v-btn>
+          </div>
+        </div>
 
-        <template v-else>
-          <h3 class="text-h5 font-weight-bold mb-1">打开分享</h3>
-          <p class="text-body-2 text-medium-emphasis mb-4">
-            粘贴他人分享的作业板链接或分享码，以只读方式查看。
-          </p>
+        <!-- 班级起名（本地模式） -->
+        <div v-if="storage !== 'kv'" class="oobe-classname">
+          <div class="oobe-config-title mb-2">班级起名</div>
           <v-text-field
-            v-model="shareCode"
+            v-model="className"
             density="comfortable"
-            label="分享链接或分享码"
-            placeholder="https://.../share/xxxxx"
-            prepend-inner-icon="mdi-share-variant"
+            hide-details
+            label="班级名称"
+            placeholder="例如：高三八班"
+            prepend-inner-icon="mdi-account-group"
             variant="outlined"
+            @blur="saveClassName"
           />
-          <v-btn color="primary" prepend-icon="mdi-open-in-new" variant="flat" @click="openShare">
-            打开分享
-          </v-btn>
-        </template>
-      </v-card-text>
+        </div>
 
-      <!-- 步骤 5：主界面功能引导 -->
-      <v-card-text v-else-if="step === 5" class="oobe-body">
-        <h3 class="text-h5 font-weight-bold mb-1">主界面能做什么</h3>
-        <p class="text-body-2 text-medium-emphasis mb-4">几个最常用的入口，记住这几个就够用了。</p>
-        <div v-for="tip in tips" :key="tip.title" class="oobe-tip">
-          <v-icon class="mr-3" color="primary" size="26"> {{ tip.icon }} </v-icon>
-          <div>
-            <div class="text-subtitle-2 font-weight-bold">{{ tip.title }}</div>
-            <div class="text-caption text-medium-emphasis">{{ tip.desc }}</div>
+        <!-- 课程表设置 -->
+        <div class="oobe-timetable-row">
+          <div class="oobe-config-row">
+            <v-icon class="oobe-config-icon" color="primary" size="26"> mdi-calendar-clock </v-icon>
+            <div class="oobe-config-main">
+              <div class="oobe-config-title">课程表设置</div>
+              <div class="oobe-config-desc">导入或编辑课程表，顶部浮窗会显示当前课程与倒计时。</div>
+            </div>
+            <v-btn class="oobe-config-btn" size="small" variant="tonal" @click="openConfigDialog('timetable')">
+              去设置
+            </v-btn>
           </div>
         </div>
       </v-card-text>
 
-      <!-- 步骤 6：安装与权限 -->
-      <v-card-text v-else class="oobe-body">
-        <h3 class="text-h5 font-weight-bold mb-1">安装与权限</h3>
-        <p class="text-body-2 text-medium-emphasis mb-4">全部可选，不授权也能正常使用作业板。</p>
-
-        <v-card class="oobe-action" border rounded="lg">
-          <div class="d-flex align-center">
-            <v-icon class="mr-3" color="primary" size="28"> mdi-cellphone-arrow-down </v-icon>
-            <div class="flex-grow-1">
-              <div class="text-subtitle-2 font-weight-bold">安装到桌面 / 主屏幕</div>
-              <div class="text-caption text-medium-emphasis">{{ pwaStatus }}</div>
-            </div>
-            <v-btn size="small" variant="tonal" @click="installPwa">安装</v-btn>
-          </div>
-        </v-card>
-
-        <v-card class="oobe-action" border rounded="lg">
-          <div class="d-flex align-center">
-            <v-icon class="mr-3" color="primary" size="28"> mdi-bell-outline </v-icon>
-            <div class="flex-grow-1">
-              <div class="text-subtitle-2 font-weight-bold">通知权限</div>
-              <div class="text-caption text-medium-emphasis">{{ notificationStatus }}</div>
-            </div>
-            <v-btn size="small" variant="tonal" @click="requestNotifications">授权</v-btn>
-          </div>
-        </v-card>
-
-        <v-card class="oobe-action" border rounded="lg">
-          <div class="d-flex align-center">
-            <v-icon class="mr-3" color="primary" size="28"> mdi-map-marker-radius </v-icon>
-            <div class="flex-grow-1">
-              <div class="text-subtitle-2 font-weight-bold">位置权限（用于天气）</div>
-              <div class="text-caption text-medium-emphasis">{{ locationStatus }}</div>
-            </div>
-            <v-btn size="small" variant="tonal" @click="requestLocation">授权</v-btn>
-          </div>
-        </v-card>
-      </v-card-text>
-
-      <v-card-actions class="px-6 pb-4">
-        <v-btn v-if="step > 1" variant="text" prepend-icon="mdi-chevron-left" @click="step--">
+      <v-card-actions class="oobe-actions px-6 pb-4">
+        <v-btn v-if="step > 1" variant="text" prepend-icon="mdi-chevron-left" @click="goPrev">
           上一步
         </v-btn>
-        <v-btn variant="text" @click="skipAll">跳过引导</v-btn>
+        <v-btn variant="text" @click="skipAll"> 跳过向导 </v-btn>
         <v-spacer />
-        <v-btn v-if="step === 2 && storage === 'share'" color="primary" variant="flat" @click="openShare">
-          打开分享
-        </v-btn>
-        <v-btn v-else-if="step < totalSteps" color="primary" variant="flat" @click="step++">
-          下一步
-        </v-btn>
-        <v-btn v-else color="primary" variant="flat" @click="finish">完成</v-btn>
+        <v-btn v-if="step === 1" color="primary" variant="flat" @click="step = 2"> 下一步 </v-btn>
+        <v-btn v-else-if="step === 4" color="primary" variant="flat" @click="finish"> 完成 </v-btn>
       </v-card-actions>
     </v-card>
 
-    <v-dialog v-model="showDeviceAuthDialog" eager max-width="500">
+    <!-- 认证码登录 -->
+    <v-dialog v-model="showDeviceAuthDialog" eager max-width="520">
       <DeviceAuthDialog
         :preconfig="deviceAuthPreconfig"
         :show-cancel="true"
@@ -225,167 +177,228 @@
       />
     </v-dialog>
 
-    <v-dialog v-model="showTokenDialog" max-width="500">
-      <TokenInputDialog :show-cancel="true" @cancel="showTokenDialog = false" @success="handleTokenSuccess" />
+    <!-- token 登录 -->
+    <v-dialog v-model="showTokenDialog" max-width="520">
+      <TokenInputDialog
+        :show-cancel="true"
+        @cancel="showTokenDialog = false"
+        @success="handleTokenSuccess"
+      />
+    </v-dialog>
+
+    <!-- 分享登录 -->
+    <v-dialog v-model="showShareDialog" max-width="560">
+      <v-card rounded="xl">
+        <v-card-title class="d-flex align-center">
+          <v-icon class="mr-2" color="info"> mdi-share-variant </v-icon>
+          分享登录
+        </v-card-title>
+        <v-card-text>
+          <p class="text-body-2 text-medium-emphasis mb-4">
+            粘贴同学发来的分享链接或命名空间，以只读方式查看对方的作业。
+          </p>
+          <v-text-field
+            v-model="shareCode"
+            density="comfortable"
+            hide-details
+            label="分享链接或命名空间"
+            placeholder="https://.../share/xxxxx"
+            prepend-inner-icon="mdi-link-variant"
+            variant="outlined"
+          />
+        </v-card-text>
+        <v-card-actions class="px-6 pb-5">
+          <v-btn variant="text" @click="showShareDialog = false"> 取消 </v-btn>
+          <v-spacer />
+          <v-btn
+            color="primary"
+            :disabled="!shareCode.trim()"
+            variant="flat"
+            prepend-icon="mdi-open-in-new"
+            @click="confirmShareLogin"
+          >
+            打开分享
+          </v-btn>
+        </v-card-actions>
+      </v-card>
+    </v-dialog>
+
+    <!-- 配置项弹窗 -->
+    <v-dialog v-model="configDialog" class="oobe-config-dialog" max-width="1100" scrollable>
+      <v-card rounded="xl">
+        <v-card-title class="d-flex align-center">
+          <v-icon class="mr-2" color="primary"> {{ configDialogIcon }} </v-icon>
+          {{ configDialogTitle }}
+          <v-spacer />
+          <v-btn icon="mdi-close" variant="text" @click="configDialog = false" />
+        </v-card-title>
+        <v-card-text class="oobe-config-dialog-body">
+          <SubjectManagementCard v-if="configDialog === 'subject'" />
+          <SubjectManagementCard v-else-if="configDialog === 'representative'" />
+          <HomeworkTemplateCard v-else-if="configDialog === 'books'" />
+          <TimetableSettingsCard v-else-if="configDialog === 'timetable'" />
+        </v-card-text>
+        <v-card-actions class="px-6 pb-4">
+          <v-btn variant="text" @click="configDialog = false"> 完成 </v-btn>
+        </v-card-actions>
+      </v-card>
     </v-dialog>
   </div>
 </template>
 
 <script>
 import { getSetting, setSetting } from '@/utils/settings'
+import { defineAsyncComponent } from 'vue'
 import DeviceAuthDialog from '@/components/auth/DeviceAuthDialog.vue'
 import TokenInputDialog from '@/components/auth/TokenInputDialog.vue'
+
+const SubjectManagementCard = defineAsyncComponent(
+  () => import('@/components/settings/cards/SubjectManagementCard.vue'),
+)
+const HomeworkTemplateCard = defineAsyncComponent(
+  () => import('@/components/settings/cards/HomeworkTemplateCard.vue'),
+)
+const TimetableSettingsCard = defineAsyncComponent(
+  () => import('@/components/settings/cards/TimetableSettingsCard.vue'),
+)
 
 export const OOBE_DONE_KEY = 'classworks-oobe-completed-v1'
 
 export default {
   name: 'OobeWizard',
-  components: { DeviceAuthDialog, TokenInputDialog },
+  components: {
+    DeviceAuthDialog,
+    TokenInputDialog,
+    SubjectManagementCard,
+    HomeworkTemplateCard,
+    TimetableSettingsCard,
+  },
   emits: ['done'],
   data() {
     return {
       step: 1,
-      totalSteps: 6,
-      storage: 'kv',
-      namespace: '',
-      authCode: '',
-      shareCode: '',
+      totalSteps: 4,
+      storage: '',
+      className: getSetting('server.classNumber') || '',
       theme: getSetting('theme.style') || 'classic',
-      timetableOn: getSetting('timetable.enabled') !== false,
-      hitokotoOn: getSetting('hitokoto.enabled') !== false,
+      shareCode: '',
       showDeviceAuthDialog: false,
       showTokenDialog: false,
-      pwaStatus: '尚未安装',
-      notificationStatus: '未授权',
-      locationStatus: '未授权',
-      storageOptions: [
-        { value: 'kv', title: 'Classworks KV 云同步', icon: 'mdi-cloud-check', desc: '多设备共享数据，推荐' },
-        { value: 'local', title: '本地模式', icon: 'mdi-laptop', desc: '数据只存在本机浏览器' },
-        { value: 'share', title: '打开分享', icon: 'mdi-share-variant', desc: '只读查看他人分享的作业板' },
-      ],
-      tips: [
-        {
-          icon: 'mdi-gesture-tap-hold',
-          title: '作业卡片右键 / 长按',
-          desc: '打开菜单：管理卡片、作业历史记录（本地回收站）、删除此卡片。',
-        },
-        {
-          icon: 'mdi-dock-bottom',
-          title: '底部常用按钮',
-          desc: '按使用频率排序，最多显示 4 个常用操作，其余收在「更多」里。',
-        },
-        {
-          icon: 'mdi-calendar-clock',
-          title: '顶部课表浮窗',
-          desc: '显示当前课程、天气与期末 / 高考倒计时，点击天气可看降雨概率与持续时长。',
-        },
-        {
-          icon: 'mdi-magnify',
-          title: '设置搜索',
-          desc: '设置页右上角可以直接搜索设置项，快速定位到对应分类。',
-        },
-      ],
+      showShareDialog: false,
+      configDialog: '',
     }
   },
   computed: {
     deviceAuthPreconfig() {
-      return {
-        namespace: String(this.namespace || '').trim(),
-        password: String(this.authCode || '').trim(),
-        autoExecute: false,
-      }
+      return { namespace: '', password: '', autoExecute: false }
     },
-  },
-  async mounted() {
-    if (window.deferredPwaPrompt) this.pwaStatus = '可以安装到桌面'
-    window.addEventListener('pwa-prompt-ready', this.onPwaReady)
-    window.addEventListener('pwa-installed', this.onPwaInstalled)
-    if (typeof Notification !== 'undefined') {
-      this.notificationStatus =
-        Notification.permission === 'granted'
-          ? '已授权'
-          : Notification.permission === 'denied'
-            ? '已被拒绝，需要在浏览器设置中修改'
-            : '未授权'
-    }
-  },
-  beforeUnmount() {
-    window.removeEventListener('pwa-prompt-ready', this.onPwaReady)
-    window.removeEventListener('pwa-installed', this.onPwaInstalled)
+    configItems() {
+      return [
+        {
+          key: 'subject',
+          title: '添加科目',
+          desc: '列出这个班级要显示的科目，决定首页卡片的顺序。',
+          icon: 'mdi-book-multiple',
+          action: 'dialog',
+          dialog: 'subject',
+        },
+        {
+          key: 'books',
+          title: '作业本',
+          desc: '为每个科目添加作业本名称（原来是「模板」）。',
+          icon: 'mdi-book-edit',
+          action: 'dialog',
+          dialog: 'books',
+        },
+        {
+          key: 'representative',
+          title: '课代表与操作',
+          desc: '在科目列表里点星标设置课代表，写作业时可一键署名。',
+          icon: 'mdi-account-star',
+          action: 'dialog',
+          dialog: 'representative',
+        },
+      ]
+    },
+    configDialogTitle() {
+      const map = {
+        subject: '添加科目',
+        books: '作业本',
+        representative: '课代表与操作',
+        timetable: '课程表设置',
+      }
+      return map[this.configDialog] || ''
+    },
+    configDialogIcon() {
+      const map = {
+        subject: 'mdi-book-multiple',
+        books: 'mdi-book-edit',
+        representative: 'mdi-account-star',
+        timetable: 'mdi-calendar-clock',
+      }
+      return map[this.configDialog] || 'mdi-cog'
+    },
+    authDomain() {
+      return getSetting('server.authDomain') || 'https://kv.houlang.cloud'
+    },
   },
   methods: {
-    onPwaReady() {
-      this.pwaStatus = '可以安装到桌面'
+    chooseCloud() {
+      this.storage = 'kv'
+      this.step = 3
     },
-    onPwaInstalled() {
-      this.pwaStatus = '已安装'
+    chooseLocal() {
+      this.storage = 'local'
+      this.step = 4
     },
-    async installPwa() {
-      const prompt = window.deferredPwaPrompt
-      if (!prompt) {
-        this.pwaStatus = '当前浏览器不支持自动安装，可在浏览器菜单选择「添加到主屏幕」'
-        return
-      }
-      prompt.prompt()
-      try {
-        const choice = await prompt.userChoice
-        this.pwaStatus = choice?.outcome === 'accepted' ? '已开始安装' : '已取消安装'
-      } catch {
-        this.pwaStatus = '安装未完成'
-      }
-      window.deferredPwaPrompt = null
-    },
-    async requestNotifications() {
-      if (typeof Notification === 'undefined') {
-        this.notificationStatus = '当前浏览器不支持通知'
-        return
-      }
-      try {
-        const result = await Notification.requestPermission()
-        this.notificationStatus =
-          result === 'granted' ? '已授权' : result === 'denied' ? '已被拒绝' : '未授权'
-      } catch {
-        this.notificationStatus = '授权失败'
-      }
-    },
-    requestLocation() {
-      if (!navigator.geolocation) {
-        this.locationStatus = '当前浏览器不支持定位'
-        return
-      }
-      navigator.geolocation.getCurrentPosition(
-        () => {
-          this.locationStatus = '已授权'
-        },
-        () => {
-          this.locationStatus = '未授权或定位失败'
-        },
-        { timeout: 8000 },
-      )
+    registerKvAccount() {
+      window.open(this.authDomain, '_blank', 'noopener')
     },
     openDeviceAuth() {
       this.showDeviceAuthDialog = true
     },
-    handleAuthSuccess() {
-      this.showDeviceAuthDialog = false
-      this.step = 5
+    openShareLogin() {
+      this.shareCode = ''
+      this.showShareDialog = true
     },
-    handleTokenSuccess() {
-      this.showTokenDialog = false
-      this.step = 5
-    },
-    openShare() {
+    confirmShareLogin() {
       let value = String(this.shareCode || '').trim()
-      if (!value) {
-        this.shareCode = ''
-        return
-      }
       const matched = value.match(/\/share\/([^/?#]+)/)
       if (matched) value = matched[1]
       value = decodeURIComponent(value.replace(/\/+$/, ''))
       if (!value) return
+      this.showShareDialog = false
       this.markDone()
       window.location.href = `/share/${encodeURIComponent(value)}`
+    },
+    handleAuthSuccess() {
+      this.showDeviceAuthDialog = false
+      this.storage = 'kv'
+      this.step = 4
+    },
+    handleTokenSuccess() {
+      this.showTokenDialog = false
+      this.storage = 'kv'
+      this.step = 4
+    },
+    openConfigDialog(name) {
+      this.configDialog = name
+    },
+    selectTheme(value) {
+      this.theme = value
+      setSetting('theme.style', value)
+    },
+    saveClassName() {
+      const value = String(this.className || '').trim()
+      if (!value) return
+      setSetting('server.classNumber', value)
+    },
+    goPrev() {
+      if (this.step === 4) {
+        this.step = this.storage === 'kv' ? 3 : 2
+        return
+      }
+      this.step = Math.max(1, this.step - 1)
     },
     markDone() {
       try {
@@ -396,9 +409,10 @@ export default {
     },
     applyPersonalization() {
       setSetting('theme.style', this.theme)
-      setSetting('timetable.enabled', this.timetableOn)
-      setSetting('hitokoto.enabled', this.hitokotoOn)
-      if (this.storage === 'local') setSetting('server.provider', 'kv-local')
+      if (this.storage === 'local') {
+        this.saveClassName()
+        setSetting('server.provider', 'kv-local')
+      }
     },
     skipAll() {
       this.applyPersonalization()
@@ -406,10 +420,11 @@ export default {
       this.$emit('done')
     },
     finish() {
+      const prevProvider = getSetting('server.provider')
       this.applyPersonalization()
       this.markDone()
       this.$emit('done')
-      if (this.storage === 'local' && getSetting('server.provider') !== 'kv-local') {
+      if (getSetting('server.provider') !== prevProvider) {
         window.location.reload()
       }
     },
@@ -432,58 +447,153 @@ export default {
 
 .oobe-card {
   width: 100%;
-  max-width: 620px;
+  max-width: 640px;
   max-height: calc(100vh - 40px);
   overflow-y: auto;
 }
 
 .oobe-body {
-  padding: 26px 30px 8px !important;
+  padding: 28px 30px 12px !important;
 }
 
-.oobe-feature-row {
-  display: flex;
-  justify-content: center;
-  gap: 40px;
+.oobe-sub {
+  max-width: 460px;
+  margin: 0 auto;
+  font-size: 13px;
+  line-height: 1.7;
+  opacity: 0.72;
 }
 
-.oobe-feature {
-  text-align: center;
-  opacity: 0.85;
+.oobe-sub-left {
+  max-width: none;
+  margin: 6px 0 18px;
+  text-align: left;
 }
 
-.oobe-options {
+.oobe-title {
+  margin-bottom: 20px;
+  font-size: 1.45rem;
+  font-weight: 700;
+}
+
+.oobe-big-options {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
 }
 
-.oobe-option {
-  padding: 14px 16px;
+.oobe-big-btn {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
+  padding: 20px 22px;
+  border: 1px solid rgba(128, 128, 128, 0.32);
+  border-radius: 18px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
   cursor: pointer;
   transition:
-    border-color 0.2s ease,
-    background 0.2s ease;
+    border-color 0.18s ease,
+    background 0.18s ease,
+    transform 0.18s ease;
 }
 
-.oobe-option-active {
-  border-color: rgb(var(--v-theme-primary)) !important;
+.oobe-big-btn:hover {
+  border-color: rgb(var(--v-theme-primary));
   background: rgba(var(--v-theme-primary), 0.08);
+  transform: translateY(-1px);
 }
 
-.oobe-tip {
+.oobe-big-btn:active {
+  transform: translateY(0);
+}
+
+.oobe-big-icon {
+  flex: none;
+}
+
+.oobe-big-text {
   display: flex;
-  align-items: flex-start;
-  padding: 10px 0;
-  border-bottom: 1px solid rgba(128, 128, 128, 0.16);
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
 }
 
-.oobe-tip:last-child {
-  border-bottom: none;
+.oobe-big-title {
+  font-size: 1.2rem;
+  font-weight: 700;
 }
 
-.oobe-action {
+.oobe-big-desc {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  opacity: 0.7;
+}
+
+.oobe-big-arrow {
+  flex: none;
+  opacity: 0.45;
+}
+
+.oobe-small-btn {
+  text-transform: none;
+  opacity: 0.7;
+}
+
+.oobe-config-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.oobe-config-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
   padding: 12px 14px;
-  margin-bottom: 10px;
+  border: 1px solid rgba(128, 128, 128, 0.2);
+  border-radius: 14px;
+}
+
+.oobe-config-icon {
+  flex: none;
+}
+
+.oobe-config-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.oobe-config-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.oobe-config-desc {
+  margin-top: 2px;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  opacity: 0.68;
+}
+
+.oobe-config-btn {
+  flex: none;
+  text-transform: none;
+}
+
+.oobe-theme,
+.oobe-classname,
+.oobe-timetable-row {
+  margin-top: 18px;
+}
+
+.oobe-actions {
+  padding-top: 8px !important;
+}
+
+.oobe-config-dialog-body {
+  background: transparent;
 }
 </style>

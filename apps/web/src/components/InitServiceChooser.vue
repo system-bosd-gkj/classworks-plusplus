@@ -144,7 +144,7 @@
             autofocus
             clearable
             label="分享链接或命名空间"
-            placeholder="https://classworksgong.traesite.cn/share/xxxx"
+            placeholder="https://classworksgong.pages.dev/share/xxxx"
             prepend-inner-icon="mdi-link-variant"
             variant="outlined"
             @keyup.enter="openShare"

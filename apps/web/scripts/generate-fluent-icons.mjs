@@ -118,6 +118,7 @@ const MANUAL_MAP = {
   'mdi-account-outline': 'person',
   'mdi-account-group': 'people',
   'mdi-account-group-outline': 'people',
+  'mdi-account-multiple': 'people',
   'mdi-account-plus': 'person_add',
   'mdi-account-check': 'person_available',
   'mdi-account-star': 'person_star',
@@ -392,7 +393,90 @@ const MANUAL_MAP = {
   'mdi-counter': 'number_symbol',
   'mdi-blur': 'blur',
   'mdi-blur-off': 'blur',
+
+  // Vuetify 内置别名图标（下拉、勾选、单选、翻页等），避免依赖 MDI 字体
+  'mdi-menu-down': 'chevron_down',
+  'mdi-menu-right': 'chevron_right',
+  'mdi-checkbox-marked': 'checkbox_checked',
+  'mdi-checkbox-blank-outline': 'checkbox_unchecked',
+  'mdi-minus-box': 'checkbox_indeterminate',
+  'mdi-radiobox-marked': 'radio_button',
+  'mdi-radiobox-blank': 'radio_button',
+  'mdi-circle': 'circle',
+  'mdi-star-outline': 'star',
+  'mdi-star-half-full': 'star_half',
+  'mdi-cached': 'arrow_sync',
+  'mdi-page-first': 'chevron_left',
+  'mdi-page-last': 'chevron_right',
+  'mdi-unfold-more-horizontal': 'chevron_up_down',
+  'mdi-paperclip': 'attach',
+  'mdi-backspace': 'backspace',
+  'mdi-volume-medium': 'speaker_2',
+  'mdi-volume-low': 'speaker_1',
+  'mdi-volume-variant-off': 'speaker_mute',
+  'mdi-apple-keyboard-command': 'keyboard',
+  'mdi-apple-keyboard-control': 'keyboard',
+  'mdi-apple-keyboard-shift': 'keyboard',
+  'mdi-apple-keyboard-option': 'keyboard',
+  'mdi-keyboard-space': 'keyboard',
+  'mdi-keyboard-return': 'keyboard',
+
+  // 桌面端自绘标题栏窗口按钮
+  'mdi-window-minimize': 'subtract',
+  'mdi-window-maximize': 'square',
+  'mdi-window-close': 'dismiss',
+  'mdi-uuid': 'contact_card',
+  'mdi-numeric-1-circle': 'number_circle_1',
+  'mdi-numeric-2-circle': 'number_circle_2',
+  'mdi-numeric-3-circle': 'number_circle_3',
+  'mdi-numeric-4-circle': 'number_circle_4',
+  'mdi-numeric-5-circle': 'number_circle_5',
+  'mdi-numeric-6-circle': 'number_circle_6',
+  'mdi-numeric-7-circle': 'number_circle_7',
+  'mdi-numeric-8-circle': 'number_circle_8',
+  'mdi-numeric-9-circle': 'number_circle_9',
 }
+
+// 源码里没有直接出现、由 Vuetify 内部别名使用的图标，也要一并生成
+const EXTRA_ICON_NAMES = [
+  'mdi-checkbox-marked',
+  'mdi-checkbox-blank-outline',
+  'mdi-minus-box',
+  'mdi-circle',
+  'mdi-menu-down',
+  'mdi-menu-right',
+  'mdi-radiobox-marked',
+  'mdi-radiobox-blank',
+  'mdi-star-outline',
+  'mdi-star-half-full',
+  'mdi-cached',
+  'mdi-page-first',
+  'mdi-page-last',
+  'mdi-unfold-more-horizontal',
+  'mdi-paperclip',
+  'mdi-apple-keyboard-command',
+  'mdi-apple-keyboard-control',
+  'mdi-keyboard-space',
+  'mdi-apple-keyboard-shift',
+  'mdi-apple-keyboard-option',
+  'mdi-keyboard-return',
+  'mdi-backspace',
+  'mdi-volume-medium',
+  'mdi-volume-low',
+  'mdi-volume-variant-off',
+  'mdi-numeric-1-circle',
+  'mdi-numeric-2-circle',
+  'mdi-numeric-3-circle',
+  'mdi-numeric-4-circle',
+  'mdi-numeric-5-circle',
+  'mdi-numeric-6-circle',
+  'mdi-numeric-7-circle',
+  'mdi-numeric-8-circle',
+  'mdi-numeric-9-circle',
+]
+
+// 需要优先取实心版本的图标
+const FILLED_PREFERRED = new Set(['mdi-radiobox-marked'])
 
 // 自动转换规则：把 mdi 名（去掉 mdi- 前缀，- 换成 _）按顺序尝试转为 Fluent 基名
 const AUTO_RULES = [
@@ -437,8 +521,11 @@ function collectIconNames(files) {
   return counts
 }
 
-function findIconFile(baseName) {
-  for (const suffix of ['_24_regular.svg', '_20_regular.svg']) {
+function findIconFile(baseName, preferFilled = false) {
+  const suffixes = preferFilled
+    ? ['_24_filled.svg', '_24_regular.svg', '_20_filled.svg', '_20_regular.svg']
+    : ['_24_regular.svg', '_24_filled.svg', '_20_regular.svg', '_20_filled.svg']
+  for (const suffix of suffixes) {
     const file = path.join(ICON_DIR, `${baseName}${suffix}`)
     if (fs.existsSync(file)) return file
   }
@@ -447,15 +534,16 @@ function findIconFile(baseName) {
 
 function extractPathData(file) {
   const svg = fs.readFileSync(file, 'utf8')
-  const match = svg.match(/<path[^>]*\sd="([^"]+)"/)
-  if (!match) throw new Error(`无法从 ${file} 提取 path 的 d 属性`)
-  return match[1]
+  // 单个 Fluent 图标可能由多个 <path> 组成，需要全部拼接，否则会丢失图形
+  const matches = [...svg.matchAll(/<path[^>]*\sd="([^"]+)"/g)]
+  if (!matches.length) throw new Error(`无法从 ${file} 提取 path 的 d 属性`)
+  return matches.map((m) => m[1]).join('')
 }
 
 function resolveIcon(mdiName) {
   const manual = MANUAL_MAP[mdiName]
   if (manual) {
-    const file = findIconFile(manual)
+    const file = findIconFile(manual, FILLED_PREFERRED.has(mdiName))
     if (file) return { baseName: manual, d: extractPathData(file) }
   }
   const base = mdiName.replace(/^mdi-/, '').replace(/-/g, '_')
@@ -476,6 +564,9 @@ function main() {
 
   const files = walk(SRC_DIR)
   const counts = collectIconNames(files)
+  for (const name of EXTRA_ICON_NAMES) {
+    if (!counts.has(name)) counts.set(name, 1)
+  }
 
   // 先解析全部图标，再按名称排序输出，保证生成结果稳定
   const mapped = new Map()

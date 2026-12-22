@@ -1,0 +1,6 @@
+# 打包时由 scripts/prepare-offline.mjs 生成
+/web/
+/build/icon.png
+
+# electron-builder 产物
+/release/

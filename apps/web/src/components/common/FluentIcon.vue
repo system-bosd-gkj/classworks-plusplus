@@ -8,7 +8,7 @@
   >
     <path :d="path" />
   </svg>
-  <i v-else class="mdi" :class="icon" aria-hidden="true" />
+  <i v-else class="mdi" :class="String(icon || '').trim()" aria-hidden="true" />
 </template>
 
 <script setup>
@@ -24,7 +24,8 @@ const props = defineProps({
 })
 
 // 未映射的图标返回空字符串，模板回退到 MDI 字体图标
-const path = computed(() => FLUENT_ICON_PATHS[props.icon] ?? '')
+// 模板里 <v-icon> mdi-xxx </v-icon> 的文本会带首尾空格，这里统一去掉
+const path = computed(() => FLUENT_ICON_PATHS[String(props.icon || '').trim()] ?? '')
 </script>
 
 <style scoped>

@@ -70,6 +70,9 @@
       <setting-item :setting-key="'display.lateStudentsArePresent'" />
 
       <v-divider class="my-2" />
+      <setting-item :setting-key="'display.showAttendance'" />
+
+      <v-divider class="my-2" />
       <v-list-item>
         <template #prepend>
           <v-icon class="mr-3" icon="mdi-format-font" />

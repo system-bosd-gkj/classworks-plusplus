@@ -39,6 +39,7 @@ import axios from 'axios'
 import { Base64 } from 'js-base64'
 import ENGLISH_WORDS from '@/utils/englishWords'
 import LOCAL_SENTENCES from '@/utils/localSentences'
+import { checkOnline } from '@/utils/networkStatus'
 
 // 全局敏感词列表，强制生效。
 const GLOBAL_SENSITIVE_WORDS_ENCODED = ['6IO4', '5Lmz', '6JCd6I6J', '5rer', '5aW4']
@@ -184,6 +185,16 @@ export default {
         this.timer = setInterval(this.fetchSentence, this.refreshInterval * 1000)
       }
     },
+    showEnglishWord() {
+      const entry = ENGLISH_WORDS[Math.floor(Math.random() * ENGLISH_WORDS.length)]
+      if (!entry) return false
+      this.sentence = entry.word
+      this.author = entry.phonetic
+      this.origin = [entry.pos, entry.meaning].filter(Boolean).join(' ')
+      this.isWord = true
+      this.saveCachedSentence()
+      return true
+    },
     stopTimer() {
       if (this.timer) clearInterval(this.timer)
     },
@@ -191,17 +202,16 @@ export default {
       if (this.loading) return
       this.loading = true
       try {
+        // 断网时只显示英语单词，不请求一言接口
+        const online = await checkOnline()
+        if (!online) {
+          this.showEnglishWord()
+          return
+        }
         // 约 35% 概率展示中考 / 高考必背英文单词
         if (SettingsManager.getSetting('hitokoto.englishWords') !== false && Math.random() < 0.35) {
-          const entry = ENGLISH_WORDS[Math.floor(Math.random() * ENGLISH_WORDS.length)]
-          if (entry) {
-            this.sentence = entry.word
-            this.author = entry.phonetic
-            this.origin = [entry.pos, entry.meaning].filter(Boolean).join(' ')
-            this.isWord = true
-            this.saveCachedSentence()
-            return
-          }
+          this.showEnglishWord()
+          return
         }
 
         // 约 45% 概率使用本地诗句库，其余走在线接口，降低重复率并保证离线可用

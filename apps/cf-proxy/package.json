@@ -1,0 +1,9 @@
+{
+  "name": "@classworks/cf-proxy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker reverse proxy for Classworks KV",
+  "scripts": {
+    "deploy": "wrangler deploy"
+  }
+}

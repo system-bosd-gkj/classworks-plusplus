@@ -1,0 +1,9 @@
+{
+  "web": "202612.2",
+  "channel": "LTS 2",
+  "cwd": {
+    "version": "202612-Beta-2",
+    "url": "https://github.com/system-bosd-gkj/classworks-plusplus/releases/download/cwd-202612-beta2/ClassworksDesktop-Setup-1.1.0.exe",
+    "notes": "改为安装包形态；自绘标题栏窗口按钮；资源懒加载与缓存优化；修复离线与网络问题。"
+  }
+}

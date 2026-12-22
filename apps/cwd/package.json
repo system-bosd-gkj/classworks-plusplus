@@ -1,0 +1,84 @@
+{
+  "name": "@classworks/cwd",
+  "productName": "Classworks++ Desktop",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Classworks++ Desktop (CWD) — Electron 22 桌面端，随 Classworks++ 网页版同步更新",
+  "main": "src/main.js",
+  "author": "Classworks++",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/system-bosd-gkj/classworks-plusplus.git"
+  },
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "start": "electron .",
+    "smoke": "node scripts/smoke.mjs",
+    "prepare:offline": "node scripts/prepare-offline.mjs",
+    "dist": "npm run prepare:offline && electron-builder --publish never",
+    "dist:win": "npm run prepare:offline && electron-builder --win --publish never",
+    "dist:mac": "npm run prepare:offline && electron-builder --mac --publish never",
+    "dist:linux": "npm run prepare:offline && electron-builder --linux --publish never"
+  },
+  "devDependencies": {
+    "electron": "^22.3.27",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.classworks.plusplus.cwd",
+    "productName": "Classworks++ Desktop",
+    "electronVersion": "22.3.27",
+    "npmRebuild": false,
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "web",
+        "to": "web",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "build/cwd-icon.png",
+      "signAndEditExecutable": true
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Classworks++ Desktop",
+      "uninstallDisplayName": "Classworks++ Desktop",
+      "deleteAppDataOnUninstall": false,
+      "license": "build/license.txt",
+      "artifactName": "ClassworksDesktop-Setup-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.education",
+      "icon": "build/cwd-icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Education",
+      "icon": "build/cwd-icon.png"
+    }
+  }
+}

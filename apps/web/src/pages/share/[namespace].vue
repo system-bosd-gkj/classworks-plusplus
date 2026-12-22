@@ -13,6 +13,14 @@
           <v-btn
             :loading="loading"
             color="primary"
+            prepend-icon="mdi-content-save"
+            variant="flat"
+            @click="saveToLocal"
+          >
+            存到本机
+          </v-btn>
+          <v-btn
+            :loading="loading"
             prepend-icon="mdi-refresh"
             variant="tonal"
             @click="fetchData(true)"
@@ -49,7 +57,8 @@
       </div>
 
       <footer class="share-footer">
-        分享页仅从命名空间读取一次数据并缓存在本机，所有修改都不会上传到 KV。
+        分享页只读取 KV 数据（每分钟自动刷新），对 KV 没有写入权限。<br />
+        点「存到本机」后可以切到本地模式继续编辑，改动只保存在这台设备，不会上传到 KV。
       </footer>
     </div>
   </div>
@@ -57,11 +66,14 @@
 
 <script>
 import { DEFAULT_KV_SERVER } from '@classworks/shared'
-import { getSetting } from '@/utils/settings'
+import { getSetting, setSetting } from '@/utils/settings'
+import { kvLocalProvider } from '@/utils/providers/kvLocalProvider'
 
 const SHARE_APP_ID = 'classworks-share'
 
 const CACHE_PREFIX = 'classworks-share-cache-'
+
+const REFRESH_INTERVAL = 60 * 1000
 
 function todayString() {
   const d = new Date()
@@ -83,6 +95,7 @@ export default {
       errorText: '',
       boardData: null,
       dateString: todayString(),
+      refreshTimer: null,
     }
   },
   computed: {
@@ -115,8 +128,30 @@ export default {
     }
     this.restoreCache()
     await this.fetchData()
+    // 只读跟随：定时重新拉取 KV 数据，保持与分享者一致
+    this.refreshTimer = setInterval(() => {
+      this.fetchData()
+    }, REFRESH_INTERVAL)
+  },
+  beforeUnmount() {
+    if (this.refreshTimer) {
+      clearInterval(this.refreshTimer)
+      this.refreshTimer = null
+    }
   },
   methods: {
+    async saveToLocal() {
+      if (!this.boardData) return
+      try {
+        // 直接写本机 IndexedDB，绝不经过线上 provider，避免把数据写回 KV
+        await kvLocalProvider.saveData(`classworks-data-${this.dateString}`, this.boardData)
+        setSetting('server.provider', 'kv-local')
+        setSetting('server.kvToken', '')
+        window.location.href = '/'
+      } catch (error) {
+        this.errorText = `保存到本机失败：${error.message || error}`
+      }
+    },
     cacheKey() {
       return `${CACHE_PREFIX}${this.namespace}-${this.dateString}`
     },

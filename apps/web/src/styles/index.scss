@@ -205,8 +205,8 @@ body.energy-saving {
   display: grid;
   /* minmax(0, 1fr) 防止大字号时 min-content 撑宽列宽导致横向溢出 */
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  /* 卡片间距由设置页 layout.cardGap 控制，默认 16px */
-  gap: var(--cw-card-gap, 16px);
+  /* 卡片间距由设置页 layout.cardGap 控制，默认 10px */
+  gap: var(--cw-card-gap, 10px);
   padding: 8px;
   grid-auto-flow: dense;
   grid-auto-rows: 1px;

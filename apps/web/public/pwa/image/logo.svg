@@ -1,13 +1,45 @@
-
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256" fill="none">
-<path     fill="#FFFFFF"  d="M0 256L256 256L256 0L0 0L0 256Z">
-</path>
-<rect x="0" y="0" width="256" height="128"   fill="#D8C4A0" >
-</rect>
-<rect x="0" y="128" width="256" height="128"   fill="#F5E0BB" >
-</rect>
-<path d="M48 208L128 128L208 128L128 208L48 208Z" fill-rule="evenodd"  fill="#241A04" >
-</path>
-<path d="M48 128L128 48L208 48L128 128L48 128Z" fill-rule="evenodd"  fill="#52452A" >
-</path>
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#564c42"/>
+      <stop offset="1" stop-color="#37302a"/>
+    </linearGradient>
+    <linearGradient id="topBar" x1="0.1" y1="0.9" x2="0.9" y2="0.1">
+      <stop offset="0" stop-color="#422a1d"/>
+      <stop offset="1" stop-color="#ac6f4b"/>
+    </linearGradient>
+    <linearGradient id="bottomBar" x1="0.1" y1="0" x2="0.9" y2="1">
+      <stop offset="0" stop-color="#f09116"/>
+      <stop offset="1" stop-color="#944407"/>
+    </linearGradient>
+    <linearGradient id="glow" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffc45c" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#ffe6a6"/>
+      <stop offset="1" stop-color="#ffc45c" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#000" flood-opacity="0.45"/>
+    </filter>
+    <filter id="bloom" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="26"/>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="1008" height="1008" rx="190" fill="url(#bg)"/>
+  <rect x="8" y="8" width="1008" height="1008" rx="190" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="4"/>
+  <path d="M505 496 L835 190" stroke="url(#glow)" stroke-width="16" opacity="0.55" filter="url(#bloom)"/>
+  <path d="M506 516 L184 822" stroke="url(#glow)" stroke-width="16" opacity="0.55" filter="url(#bloom)"/>
+  <g filter="url(#shadow)">
+    <polygon points="520,188 836,188 504,496 186,496" fill="url(#topBar)"/>
+    <polygon points="506,516 824,516 500,824 182,824" fill="url(#bottomBar)"/>
+  </g>
+  <path d="M505 496 L835 190" stroke="url(#glow)" stroke-width="4" opacity="0.9"/>
+  <path d="M506 516 L184 822" stroke="url(#glow)" stroke-width="4" opacity="0.9"/>
+  <g fill="#f6efe4" transform="translate(470 650)">
+    <rect x="-46" y="-10" width="92" height="20" rx="4"/>
+    <rect x="-10" y="-46" width="20" height="92" rx="4"/>
+  </g>
+  <g fill="#f6efe4" transform="translate(592 650)">
+    <rect x="-46" y="-10" width="92" height="20" rx="4"/>
+    <rect x="-10" y="-46" width="20" height="92" rx="4"/>
+  </g>
 </svg>

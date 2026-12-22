@@ -1,0 +1,14 @@
+Classworks++ Desktop (CWD)
+==========================
+
+本程序基于以下开源项目构建，随安装包一并分发：
+
+- Electron (MIT License) — https://github.com/electron/electron
+- Chromium (BSD 3-Clause License) — https://www.chromium.org
+- Node.js (MIT License) — https://nodejs.org
+- Classworks++ (AGPL-3.0-only) — https://github.com/system-bosd-gkj/classworks-plusplus
+
+Electron 与 Chromium 的完整许可证文本可在安装目录的 resources 目录中查看，
+或访问 https://github.com/electron/electron/blob/main/LICENSE 获取。
+
+Classworks++ 及其二次开发版以 AGPL-3.0-only 许可发布，不提供任何担保。

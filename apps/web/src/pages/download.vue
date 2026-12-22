@@ -96,7 +96,7 @@
 
       <div class="text-caption text-medium-emphasis mt-6">
         也可以直接使用在线版：
-        <a class="text-primary" href="/" @click.prevent="$router.push('/')">classworksgong.traesite.cn</a>
+        <a class="text-primary" href="/" @click.prevent="$router.push('/')">classworksgong.pages.dev</a>
       </div>
     </v-container>
   </div>

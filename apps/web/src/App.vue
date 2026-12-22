@@ -152,7 +152,7 @@ function applyCardFont() {
 function applyCardGap() {
   if (typeof document === 'undefined') return
   const gap = Number(getSetting('layout.cardGap'))
-  const safeGap = Number.isFinite(gap) ? Math.min(40, Math.max(0, gap)) : 16
+  const safeGap = Number.isFinite(gap) ? Math.min(40, Math.max(0, gap)) : 10
   document.documentElement.style.setProperty('--cw-card-gap', `${safeGap}px`)
 }
 
@@ -716,9 +716,19 @@ body:not(.theme-liquid) .glass-card {
   isolation: isolate;
 }
 
-body:not(.theme-liquid) .time-card {
+body:not(.theme-liquid) .time-card,
+body:not(.theme-liquid) .hitokoto-card {
+  /* 时间 / 一言卡片与作业卡片保持一致的透出壁纸效果（约 82% 不透明） */
+  background: rgba(var(--v-theme-surface), 0.82) !important;
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
   background-clip: padding-box;
   isolation: isolate;
+}
+
+body:not(.theme-liquid) .v-theme--dark .time-card,
+body:not(.theme-liquid) .v-theme--dark .hitokoto-card {
+  background: rgba(var(--v-theme-surface), 0.86) !important;
 }
 
 body:not(.theme-liquid) .v-theme--dark .glass-card {
