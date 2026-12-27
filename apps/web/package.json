@@ -18,7 +18,7 @@
   },
   "dependencies": {
     "@classworks/shared": "workspace:*",
-    "@fingerprintjs/fingerprintjs": "^5.0.1",
+    "@fingerprintjs/fingerprintjs": "^5.3.0",
     "@mdi/font": "7.4.47",
     "@microsoft/clarity": "^1.0.2",
     "@sentry/vue": "^10.36.0",
