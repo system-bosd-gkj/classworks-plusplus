@@ -227,6 +227,10 @@
           <v-col v-if="settings.developer.enabled" cols="12" />
         </v-tabs-window-item>
 
+        <v-tabs-window-item v-if="isDesktopApp" value="app">
+          <desktop-app-card />
+        </v-tabs-window-item>
+
         <v-tabs-window-item value="about">
           <about-card />
           <echo-chamber-card border class="mt-4" />
@@ -266,6 +270,7 @@ import NoiseSettingsCard from '@/components/settings/cards/NoiseSettingsCard.vue
 import BackgroundSettingsCard from '@/components/settings/cards/BackgroundSettingsCard.vue'
 import TimetableSettingsCard from '@/components/settings/cards/TimetableSettingsCard.vue'
 import StorageSettingsCard from '@/components/settings/cards/StorageSettingsCard.vue'
+import DesktopAppCard from '@/components/settings/cards/DesktopAppCard.vue'
 import TreasureBoxCard from '@/components/settings/cards/TreasureBoxCard.vue'
 
 // 设置项前缀 -> 所在分类
@@ -325,6 +330,7 @@ export default {
     BackgroundSettingsCard,
     TimetableSettingsCard,
     StorageSettingsCard,
+    DesktopAppCard,
     TreasureBoxCard,
   },
   setup() {
@@ -503,6 +509,9 @@ export default {
   },
 
   computed: {
+    isDesktopApp() {
+      return typeof window !== 'undefined' && Boolean(window.classworksDesktop?.isDesktop)
+    },
     searchResults() {
       const query = String(this.searchQuery || '').trim().toLowerCase()
       if (!query) return []
@@ -566,6 +575,12 @@ export default {
   },
 
   mounted() {
+    if (this.isDesktopApp && !this.settingsTabs.some((tab) => tab.value === 'app')) {
+      const aboutIndex = this.settingsTabs.findIndex((tab) => tab.value === 'about')
+      const appTab = { title: '应用', icon: 'mdi-application-cog', value: 'app' }
+      if (aboutIndex >= 0) this.settingsTabs.splice(aboutIndex, 0, appTab)
+      else this.settingsTabs.push(appTab)
+    }
     this.loadAllSettings()
     this.unwatchSettings = watchSettings(() => {
       this.loadAllSettings()

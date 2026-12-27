@@ -10,6 +10,10 @@
       <v-divider class="my-2" />
       <setting-item setting-key="randomPicker.maxNumber" />
       <v-divider class="my-2" />
+      <setting-item setting-key="randomPicker.excludeNumbers" />
+      <v-divider class="my-2" />
+      <setting-item setting-key="randomPicker.enhancedRandom" />
+      <v-divider class="my-2" />
       <setting-item setting-key="randomPicker.defaultCount" />
 
       <v-divider class="my-2" />

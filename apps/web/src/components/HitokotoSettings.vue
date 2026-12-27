@@ -40,6 +40,16 @@
             value="jinrishici"
             hide-details
             density="compact"
+            class="mr-4"
+            :disabled="loading"
+            @update:model-value="saveKvSettings"
+          />
+          <v-checkbox
+            v-model="kvConfig.sources"
+            label="自定义 TXT"
+            value="custom"
+            hide-details
+            density="compact"
             :disabled="loading"
             @update:model-value="saveKvSettings"
           />
@@ -103,6 +113,70 @@
           >
             {{ testMessage }}
           </v-alert>
+        </div>
+      </v-list-item>
+
+      <v-list-item v-if="kvConfig.sources.includes('custom')">
+        <div class="w-100">
+          <div class="text-subtitle-2 mb-1">自定义 TXT 一言源</div>
+          <div class="text-caption text-grey mb-2">
+            上传小于 10MB 的 TXT 文件，每一行作为一条一言，内容会云同步到 KV。
+            <template v-if="customLineCount">
+              当前：{{ kvConfig.customTxtName || '自定义 TXT' }}（{{ customLineCount }} 行）
+            </template>
+          </div>
+          <input
+            ref="txtInput"
+            accept=".txt,text/plain"
+            class="d-none"
+            type="file"
+            @change="handleTxtFile"
+          />
+          <div class="d-flex flex-wrap gap-2">
+            <v-btn
+              color="primary"
+              prepend-icon="mdi-file-upload-outline"
+              variant="outlined"
+              @click="$refs.txtInput.click()"
+            >
+              选择 TXT 文件
+            </v-btn>
+            <v-btn
+              v-if="customLineCount"
+              color="error"
+              prepend-icon="mdi-delete-outline"
+              variant="text"
+              @click="clearCustomTxt"
+            >
+              清除自定义 TXT
+            </v-btn>
+          </div>
+        </div>
+      </v-list-item>
+
+      <v-list-item>
+        <div class="w-100">
+          <div class="text-subtitle-2 mb-1">各类来源显示权重</div>
+          <div class="text-caption text-grey mb-2">
+            默认平均分配；实际概率按已启用来源的权重占比计算。
+          </div>
+          <div
+            v-for="source in weightSources"
+            :key="source.key"
+            class="d-flex align-center ga-3 mb-1"
+          >
+            <span class="weight-label">{{ source.label }}</span>
+            <v-slider
+              v-model="kvConfig.weights[source.key]"
+              :max="100"
+              :min="0"
+              color="primary"
+              density="compact"
+              hide-details
+              @end="saveKvSettings"
+            />
+            <span class="weight-value">{{ weightPercent(source.key) }}%</span>
+          </div>
         </div>
       </v-list-item>
 
@@ -320,7 +394,23 @@ export default {
         sensitiveWords: '',
         jinrishiciToken: null,
         hitokotoCategories: [],
+        customTxt: '',
+        customTxtName: '',
+        weights: {
+          hitokoto: 20,
+          zhaoyu: 20,
+          jinrishici: 20,
+          english: 20,
+          custom: 20,
+        },
       },
+      weightSources: [
+        { key: 'hitokoto', label: '一言' },
+        { key: 'zhaoyu', label: '诏预' },
+        { key: 'jinrishici', label: '今日诗词' },
+        { key: 'english', label: '中高考单词' },
+        { key: 'custom', label: '自定义 TXT' },
+      ],
       hitokotoCategories: [
         { value: 'a', label: '动画' },
         { value: 'b', label: '漫画' },
@@ -344,10 +434,66 @@ export default {
       enableCloudSensitiveWords: true,
     }
   },
+  computed: {
+    customLineCount() {
+      return String(this.kvConfig.customTxt || '')
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean).length
+    },
+    weightTotal() {
+      const weights = this.kvConfig.weights || {}
+      return this.weightSources.reduce((sum, source) => {
+        const value = Number(weights[source.key])
+        return sum + (Number.isFinite(value) && value > 0 ? value : 0)
+      }, 0)
+    },
+  },
   mounted() {
     this.loadKvSettings()
   },
   methods: {
+    weightPercent(key) {
+      const value = Number(this.kvConfig.weights?.[key]) || 0
+      if (this.weightTotal <= 0) return 0
+      return Math.round((value / this.weightTotal) * 100)
+    },
+    async handleTxtFile(event) {
+      const file = event.target?.files?.[0]
+      if (!file) return
+      if (file.size > 10 * 1024 * 1024) {
+        this.$message?.error?.('文件过大', '自定义 TXT 文件必须小于 10MB')
+        event.target.value = ''
+        return
+      }
+      try {
+        const text = await file.text()
+        const lines = text
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+        if (!lines.length) {
+          this.$message?.warning?.('文件为空', 'TXT 中没有可用文本行')
+          return
+        }
+        this.kvConfig.customTxt = lines.join('\n')
+        this.kvConfig.customTxtName = file.name
+        if (!this.kvConfig.sources.includes('custom')) {
+          this.kvConfig.sources.push('custom')
+        }
+        await this.saveKvSettings()
+        this.$message?.success?.('已导入自定义 TXT', `共 ${lines.length} 行`)
+      } catch (error) {
+        this.$message?.error?.('读取 TXT 失败', error?.message || '')
+      } finally {
+        if (event.target) event.target.value = ''
+      }
+    },
+    async clearCustomTxt() {
+      this.kvConfig.customTxt = ''
+      this.kvConfig.customTxtName = ''
+      await this.saveKvSettings()
+    },
     async loadKvSettings() {
       this.loading = true
       try {
@@ -365,6 +511,16 @@ export default {
             hitokotoCategories: Array.isArray(data.hitokotoCategories)
               ? data.hitokotoCategories
               : [],
+            customTxt: String(data.customTxt || ''),
+            customTxtName: String(data.customTxtName || ''),
+            weights: {
+              hitokoto: 20,
+              zhaoyu: 20,
+              jinrishici: 20,
+              english: 20,
+              custom: 20,
+              ...(data.weights && typeof data.weights === 'object' ? data.weights : {}),
+            },
           }
         }
       } catch (e) {
@@ -436,3 +592,20 @@ export default {
   },
 }
 </script>
+
+<style scoped>
+.weight-label {
+  width: 84px;
+  flex-shrink: 0;
+  font-size: 0.86rem;
+}
+
+.weight-value {
+  width: 44px;
+  flex-shrink: 0;
+  text-align: right;
+  font-size: 0.82rem;
+  color: rgba(var(--v-theme-on-surface), 0.65);
+  font-variant-numeric: tabular-nums;
+}
+</style>

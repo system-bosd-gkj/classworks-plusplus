@@ -50,6 +50,22 @@
       <v-btn icon="mdi-cog" variant="text" @click="$router.push('/settings')" />
       <!-- 桌面版自绘窗口按钮 -->
       <template v-if="isDesktopApp">
+        <v-btn
+          class="desktop-no-drag"
+          icon="mdi-view-grid-outline"
+          size="small"
+          variant="text"
+          title="卡片视图"
+          @click="openCwdCardView"
+        />
+        <v-btn
+          class="desktop-no-drag"
+          icon="mdi-dock-right"
+          size="small"
+          variant="text"
+          title="边栏视图"
+          @click="openCwdSidebarView"
+        />
         <v-divider class="mx-2" vertical />
         <v-btn
           class="desktop-no-drag"
@@ -196,6 +212,11 @@
         @delete-card="handleDeleteCard"
         @move-card-tomorrow="handleMoveCardTomorrow"
         @restore-card="handleRestoreCard"
+        @toggle-unfinished-collapse="handleToggleUnfinishedCollapse"
+        @remove-unfinished-book="handleRemoveUnfinishedBook"
+        @remove-unfinished-id="handleRemoveUnfinishedId"
+        @add-unfinished-ids="handleAddUnfinishedIds"
+        @managing-change="state.cardManaging = $event"
       />
 
       <home-actions
@@ -229,8 +250,12 @@
 
       <unfinished-stats-bar
         v-model="state.showUnfinishedStats"
+        :books="unfinishedBooks"
         :date-string="state.dateString"
-        :students="state.studentList"
+        @add-book="handleAddUnfinishedBook"
+        @remove-book="handleRemoveUnfinishedBook"
+        @remove-id="handleRemoveUnfinishedId"
+        @clear-all="handleClearUnfinishedBooks"
       />
 
       <uaf-transfer-dialog
@@ -338,6 +363,7 @@
     :compact="state.compactMode"
     :font-size="state.fontSize"
     :auto-font="autoFont"
+    :managing="state.cardManaging"
     @refresh="downloadData"
     @zoom="zoom"
     @set-font-size="setFontSize"
@@ -629,9 +655,14 @@ import {
 } from '@/utils/boardExport'
 import { useExamStore } from '@/stores/examStore'
 import { getSetting, watchSettings, setSetting, settingsDefinitions } from '@/utils/settings'
+import {
+  loadLegacyUnfinishedBooks,
+  normalizeUnfinishedBooks,
+  removeLegacyUnfinishedBooks,
+} from '@/utils/unfinished'
 
 const FONT_SIZE_MIN = 16
-const FONT_SIZE_MAX = 48
+const FONT_SIZE_MAX = 34
 // 启动缓存 key 前缀（按账号 + 日期分区）
 const STARTUP_CACHE_PREFIX = 'classworks-data-cache-'
 const clampFontSize = (value) => {
@@ -726,6 +757,7 @@ export default {
             late: [],
             exclude: [],
           },
+          unfinished: [],
         },
         dialogVisible: false,
         dialogTitle: '',
@@ -755,6 +787,7 @@ export default {
           openDialog: () => {},
         },
         isFullscreen: false,
+        cardManaging: false,
         compactMode: getSetting('layout.compact') || false,
         performanceMonitorOpen: false,
         showUnfinishedStats: false,
@@ -989,6 +1022,18 @@ export default {
         })
       }
 
+      // 添加未完成统计卡片（每本作业本一张卡片）
+      this.unfinishedBooks.forEach((book, index) => {
+        items.push({
+          key: `unfinished-${index}`,
+          name: book.name,
+          type: 'unfinished',
+          order: 9996,
+          data: { book, index },
+          rowSpan: 180,
+        })
+      })
+
       // 添加自定义卡片
       for (const key in this.state.boardData.homework) {
         if (key.startsWith('custom-')) {
@@ -1012,6 +1057,9 @@ export default {
       items.sort((a, b) => a.order - b.order)
 
       return items
+    },
+    unfinishedBooks() {
+      return normalizeUnfinishedBooks(this.state.boardData?.unfinished)
     },
     unusedSubjects() {
       void this.futureHomeworkRev
@@ -1352,6 +1400,34 @@ export default {
     desktopWindowAction(action) {
       window.classworksDesktop?.windowControl?.(action)
     },
+    readCwdViewOptions(key, fallback) {
+      try {
+        const raw = JSON.parse(localStorage.getItem(key) || 'null')
+        return raw && typeof raw === 'object' ? { ...fallback, ...raw } : { ...fallback }
+      } catch {
+        return { ...fallback }
+      }
+    },
+    openCwdCardView() {
+      const options = this.readCwdViewOptions('cwd.view.cards', {
+        layer: 'top',
+        background: '#1f2937',
+        opacity: 0.82,
+      })
+      const subjects = Array.isArray(this.state.availableSubjects)
+        ? this.state.availableSubjects
+        : []
+      window.classworksDesktop?.openCardView?.(subjects, options)
+    },
+    openCwdSidebarView() {
+      const options = this.readCwdViewOptions('cwd.view.sidebar', {
+        layer: 'top',
+        background: '#1f2937',
+        opacity: 0.82,
+        autoScroll: true,
+      })
+      window.classworksDesktop?.openSidebarView?.(options)
+    },
     // 加载设备/命名空间信息（仅云端模式）
     async loadDeviceInfo() {
       try {
@@ -1678,6 +1754,7 @@ export default {
               late: cached.attendance?.late || [],
               exclude: cached.attendance?.exclude || [],
             },
+            unfinished: normalizeUnfinishedBooks(cached.unfinished),
           }
           // 科目配置来自 KV，启动时先用缓存恢复，避免网络返回前看板空白
           if (Array.isArray(cached.subjects) && cached.subjects.length) {
@@ -1698,11 +1775,12 @@ export default {
         const payload = {
           homework: this.state.boardData.homework || {},
           attendance: this.state.boardData.attendance || {},
+          unfinished: this.unfinishedBooks,
           subjects: this.state.availableSubjects || [],
           savedAt: Date.now(),
         }
         // 尚未拉到作业数据时不覆盖已有缓存
-        if (!Object.keys(payload.homework).length) return
+        if (!Object.keys(payload.homework).length && !payload.unfinished.length) return
         try {
           localStorage.setItem(this.getStartupCacheKey(), JSON.stringify(payload))
         } catch (error) {
@@ -1725,6 +1803,7 @@ export default {
       this.state.boardData = {
         homework: {},
         attendance: { absent: [], late: [], exclude: [] },
+        unfinished: [],
       }
       this.state.synced = false
       this.state.namespaceInfo = null
@@ -1766,12 +1845,22 @@ export default {
               this.state.boardData = {
                 homework: {},
                 attendance: { absent: [], late: [], exclude: [] },
+                unfinished: loadLegacyUnfinishedBooks(this.state.dateString),
               }
             }
           } else {
             throw new Error(response.error.message)
           }
         } else {
+          let unfinished = normalizeUnfinishedBooks(response.unfinished)
+          let migratedLegacy = false
+          if (!unfinished.length) {
+            const legacy = loadLegacyUnfinishedBooks(this.state.dateString)
+            if (legacy.length) {
+              unfinished = legacy
+              migratedLegacy = true
+            }
+          }
           this.state.boardData = {
             homework: response.homework || {},
             attendance: {
@@ -1779,6 +1868,7 @@ export default {
               late: response.attendance?.late || [],
               exclude: response.attendance?.exclude || [],
             },
+            unfinished,
           }
           this.state.synced = true
           this.state.showNoDataMessage = false
@@ -1795,6 +1885,7 @@ export default {
           } else {
             this.$message.success('下载成功', '数据已更新')
           }
+          if (migratedLegacy && this.autoSave) this.debouncedUpload?.()
         }
       } catch (error) {
         // 数据加载失败时的处理
@@ -1809,6 +1900,7 @@ export default {
           this.state.boardData = {
             homework: {},
             attendance: { absent: [], late: [], exclude: [] },
+            unfinished: loadLegacyUnfinishedBooks(this.state.dateString),
           }
         }
       } finally {
@@ -1892,6 +1984,7 @@ export default {
         }
 
         this.state.synced = true
+        removeLegacyUnfinishedBooks(this.state.dateString)
         this.writeStartupCache()
         if (response.queuedForSync) {
           this.$message.warning('已保存到本地', '网络恢复后将自动同步到服务器')
@@ -2099,6 +2192,62 @@ export default {
     handleOobeDone() {
       this.oobeVisible = false
       this.settingsTick++
+    },
+
+    // 未完成统计：每本作业本一张卡片，数据随 boardData 云同步到 KV
+    ensureUnfinishedBooks() {
+      if (!Array.isArray(this.state.boardData.unfinished)) {
+        this.state.boardData.unfinished = normalizeUnfinishedBooks(
+          this.state.boardData.unfinished,
+        )
+      }
+      return this.state.boardData.unfinished
+    },
+    async commitUnfinishedChange() {
+      this.state.synced = false
+      if (this.autoSave) await this.trySave(true)
+    },
+    async handleAddUnfinishedBook({ name, ids }) {
+      const books = this.ensureUnfinishedBooks()
+      const cleanIds = [...new Set((ids || []).map(String).filter(Boolean))]
+      if (!cleanIds.length) return
+      books.push({
+        name: String(name || '').trim() || '未完成作业',
+        ids: cleanIds,
+        collapsed: false,
+      })
+      await this.commitUnfinishedChange()
+    },
+    async handleRemoveUnfinishedBook(index) {
+      const books = this.ensureUnfinishedBooks()
+      if (index < 0 || index >= books.length) return
+      books.splice(index, 1)
+      await this.commitUnfinishedChange()
+    },
+    async handleRemoveUnfinishedId({ index, id }) {
+      const books = this.ensureUnfinishedBooks()
+      const book = books[index]
+      if (!book) return
+      book.ids = (book.ids || []).filter((item) => item !== id)
+      if (!book.ids.length) books.splice(index, 1)
+      await this.commitUnfinishedChange()
+    },
+    async handleAddUnfinishedIds({ index, ids }) {
+      const books = this.ensureUnfinishedBooks()
+      const book = books[index]
+      const cleanIds = (ids || []).map(String).filter(Boolean)
+      if (!book || !cleanIds.length) return
+      book.ids = [...new Set([...(book.ids || []), ...cleanIds])]
+      await this.commitUnfinishedChange()
+    },
+    handleToggleUnfinishedCollapse(index) {
+      const book = this.ensureUnfinishedBooks()[index]
+      if (!book) return
+      book.collapsed = !book.collapsed
+    },
+    async handleClearUnfinishedBooks() {
+      this.state.boardData.unfinished = []
+      await this.commitUnfinishedChange()
     },
 
     // 作业卡片右键菜单：删除此卡片（内容清空，可在本地历史记录中找回）
@@ -2513,29 +2662,40 @@ export default {
       }
     },
 
-    enterFullscreen() {
+    async enterFullscreen() {
       const docElm = document.documentElement
-
-      if (docElm.requestFullscreen) {
-        docElm.requestFullscreen()
-      } else if (docElm.webkitRequestFullScreen) {
-        docElm.webkitRequestFullScreen()
-      } else if (docElm.mozRequestFullScreen) {
-        docElm.mozRequestFullScreen()
-      } else if (docElm.msRequestFullscreen) {
-        docElm.msRequestFullscreen()
+      try {
+        if (docElm.requestFullscreen) {
+          await docElm.requestFullscreen()
+        } else if (docElm.webkitRequestFullScreen) {
+          await docElm.webkitRequestFullScreen()
+        } else if (docElm.mozRequestFullScreen) {
+          await docElm.mozRequestFullScreen()
+        } else if (docElm.msRequestFullscreen) {
+          await docElm.msRequestFullscreen()
+        }
+        this.state.isFullscreen = true
+        setTimeout(() => this.fullscreenChangeHandler(), 200)
+      } catch (error) {
+        this.state.isFullscreen = false
+        this.$message?.warning?.('无法进入全屏', error?.message || '')
       }
     },
 
-    exitFullscreen() {
-      if (document.exitFullscreen) {
-        document.exitFullscreen()
-      } else if (document.webkitExitFullscreen) {
-        document.webkitExitFullscreen()
-      } else if (document.mozCancelFullScreen) {
-        document.mozCancelFullScreen()
-      } else if (document.msExitFullscreen) {
-        document.msExitFullscreen()
+    async exitFullscreen() {
+      try {
+        if (document.exitFullscreen) {
+          await document.exitFullscreen()
+        } else if (document.webkitExitFullscreen) {
+          await document.webkitExitFullscreen()
+        } else if (document.mozCancelFullScreen) {
+          await document.mozCancelFullScreen()
+        } else if (document.msExitFullscreen) {
+          await document.msExitFullscreen()
+        }
+      } finally {
+        this.state.isFullscreen = false
+        setTimeout(() => this.fullscreenChangeHandler(), 200)
       }
     },
 

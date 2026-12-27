@@ -29,12 +29,11 @@
               </div>
             </div>
             <v-btn
-              :href="zipUrl"
               color="primary"
-              download
               prepend-icon="mdi-download"
               rounded="xl"
               size="large"
+              @click="downloadZip"
             >
               下载 zip
             </v-btn>
@@ -103,29 +102,30 @@
 </template>
 
 <script>
-const BASE = import.meta.env.BASE_URL || '/'
+import { CDI_MANIFEST, CDI_ZIP_BASE64 } from '@/generated/cdiArchive.js'
 
 export default {
   name: 'CdiDownloadPage',
   data() {
     return {
-      manifest: {},
-    }
-  },
-  computed: {
-    zipUrl() {
-      return `${BASE}downloads/${this.manifest.file || 'classworks-cdi.zip'}`
-    },
-  },
-  async mounted() {
-    try {
-      const response = await fetch(`${BASE}downloads/cdi-manifest.json`, { cache: 'no-store' })
-      if (response.ok) this.manifest = await response.json()
-    } catch (error) {
-      console.warn('读取 CDI 清单失败', error)
+      manifest: { ...CDI_MANIFEST },
     }
   },
   methods: {
+    downloadZip() {
+      const binary = atob(CDI_ZIP_BASE64)
+      const bytes = new Uint8Array(binary.length)
+      for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+      const blob = new Blob([bytes], { type: 'application/zip' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = this.manifest.file || 'classworks-cdi.zip'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+    },
     formatSize(bytes) {
       const size = Number(bytes) || 0
       if (!size) return '构建后生成'

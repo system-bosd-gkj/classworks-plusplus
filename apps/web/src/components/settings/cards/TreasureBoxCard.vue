@@ -1,8 +1,6 @@
 <template>
   <settings-card border icon="mdi-treasure-chest" title="百宝箱">
     <v-list>
-      <setting-item :setting-key="'performance.energySaving'" />
-      <v-divider class="my-2" />
       <setting-item :setting-key="'display.cardKaiti'" />
       <v-divider class="my-2" />
       <setting-item :setting-key="'display.toolbarAutoMinimize'" />

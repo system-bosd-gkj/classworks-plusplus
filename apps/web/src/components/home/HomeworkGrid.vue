@@ -27,6 +27,7 @@
         @pointerup="cancelLongPress"
         @pointermove="cancelLongPressOnMove"
         @pointercancel="cancelLongPress"
+        @touchmove="onCardTouchMove"
       >
         <!-- 时间卡片 -->
         <div v-if="item.type === 'time'">
@@ -136,6 +137,17 @@
             </div>
           </v-card-text>
         </v-card>
+
+        <!-- 未完成统计卡片（每本作业本一张） -->
+        <unfinished-card
+          v-else-if="item.type === 'unfinished'"
+          :book="item.data.book"
+          :content-style="contentStyle"
+          @toggle-collapse="$emit('toggle-unfinished-collapse', item.data.index)"
+          @remove-book="$emit('remove-unfinished-book', item.data.index)"
+          @remove-id="$emit('remove-unfinished-id', { index: item.data.index, id: $event })"
+          @add-ids="$emit('add-unfinished-ids', { index: item.data.index, ids: $event })"
+        />
 
         <!-- 自定义/测试卡片 -->
         <v-card
@@ -271,8 +283,8 @@
   <div
     v-if="menuVisible"
     class="card-menu-backdrop"
-    @click="menuVisible = false"
-    @contextmenu.prevent="menuVisible = false"
+    @pointerdown="closeMenu"
+    @contextmenu.prevent="closeMenu"
   />
   <v-card
     v-if="menuVisible"
@@ -373,6 +385,7 @@
 import HitokotoCard from '@/components/HitokotoCard.vue'
 import TimeCard from '@/components/TimeCard.vue'
 import ConciseExamCard from '@/components/home/ConciseExamCard.vue'
+import UnfinishedCard from '@/components/home/UnfinishedCard.vue'
 import GlassPanel from '@/components/glass/GlassPanel.vue'
 import { getSetting, watchSettings } from '@/utils/settings.js'
 import { getHomeworkDeadlineLines } from '@/utils/timetable.js'
@@ -391,6 +404,7 @@ export default {
     HitokotoCard,
     TimeCard,
     ConciseExamCard,
+    UnfinishedCard,
     GlassPanel,
   },
   props: {
@@ -434,6 +448,11 @@ export default {
     'delete-card',
     'move-card-tomorrow',
     'restore-card',
+    'toggle-unfinished-collapse',
+    'remove-unfinished-book',
+    'remove-unfinished-id',
+    'add-unfinished-ids',
+    'managing-change',
   ],
   data() {
     return {
@@ -444,11 +463,13 @@ export default {
       deadlineTimer: null,
       // 右键 / 长按菜单
       menuVisible: false,
+      menuOpenedAt: 0,
       menuPos: { x: 0, y: 0 },
       menuItem: null,
       longPressTimer: null,
       longPressStart: { x: 0, y: 0 },
       longPressFired: false,
+      lastTouchPointerAt: 0,
       // 卡片管理
       managing: false,
       cardOrder: loadCardOrder(),
@@ -598,7 +619,17 @@ export default {
       if (!this.isManageable(item) || this.isEditingDisabled) return
       event.preventDefault()
       this.cancelLongPress()
-      this.openMenuAt(event.clientX, event.clientY, item)
+      if (Date.now() - this.lastTouchPointerAt < 1500) this.markLongPressFired()
+      // 触屏长按触发的原生 contextmenu 坐标可能为 0,0，优先使用长按起点
+      const x = event.clientX || this.longPressStart.x
+      const y = event.clientY || this.longPressStart.y
+      this.openMenuAt(x, y, item)
+    },
+    markLongPressFired() {
+      this.longPressFired = true
+      setTimeout(() => {
+        this.longPressFired = false
+      }, 1000)
     },
     onCardPointerDown(event, item) {
       if (this.isEditingDisabled || !this.isManageable(item)) return
@@ -609,13 +640,19 @@ export default {
       }
       // 鼠标用右键菜单，触屏用长按
       if (event.pointerType === 'mouse') return
+      this.lastTouchPointerAt = Date.now()
       this.cancelLongPress()
       this.longPressStart = { x: event.clientX, y: event.clientY }
       this.longPressTimer = setTimeout(() => {
         this.longPressTimer = null
-        this.longPressFired = true
-        this.openMenuAt(event.clientX, event.clientY, item)
+        this.markLongPressFired()
+        this.openMenuAt(this.longPressStart.x, this.longPressStart.y, item)
       }, 600)
+    },
+    onCardTouchMove(event) {
+      if (this.managing && this.manageDragKey && event.cancelable) {
+        event.preventDefault()
+      }
     },
     cancelLongPress() {
       if (this.longPressTimer) {
@@ -627,12 +664,18 @@ export default {
       if (!this.longPressTimer) return
       const dx = event.clientX - this.longPressStart.x
       const dy = event.clientY - this.longPressStart.y
-      if (Math.hypot(dx, dy) > 10) this.cancelLongPress()
+      if (Math.hypot(dx, dy) > 14) this.cancelLongPress()
     },
     openMenuAt(x, y, item) {
       this.menuItem = item
       this.menuPos = { x, y }
+      this.menuOpenedAt = Date.now()
       this.menuVisible = true
+    },
+    closeMenu() {
+      // 防止长按抬手时的合成点击立刻把菜单关掉
+      if (Date.now() - this.menuOpenedAt < 300) return
+      this.menuVisible = false
     },
     deleteMenuItem() {
       const item = this.menuItem
@@ -643,12 +686,14 @@ export default {
     enterManage() {
       this.menuVisible = false
       this.managing = true
+      this.$emit('managing-change', true)
       this.manageOrder = this.visibleItems
         .filter((item) => this.isManageable(item))
         .map((item) => item.key)
     },
     exitManage() {
       this.managing = false
+      this.$emit('managing-change', false)
       this.manageDragKey = ''
       this.dropZone = 'none'
       this.stopTomorrowTimer()
@@ -691,14 +736,20 @@ export default {
       window.addEventListener('pointermove', this.onManagePointerMove)
       window.addEventListener('pointerup', this.endManageDrag)
       window.addEventListener('pointercancel', this.endManageDrag)
+      window.addEventListener('touchmove', this.onManageTouchMove, { passive: false })
     },
     detachManageDrag() {
       window.removeEventListener('pointermove', this.onManagePointerMove)
       window.removeEventListener('pointerup', this.endManageDrag)
       window.removeEventListener('pointercancel', this.endManageDrag)
+      window.removeEventListener('touchmove', this.onManageTouchMove)
+    },
+    onManageTouchMove(event) {
+      if (this.manageDragKey && event.cancelable) event.preventDefault()
     },
     onManagePointerMove(event) {
       if (!this.manageDragKey) return
+      if (event.cancelable) event.preventDefault()
       this.dragPointer = { x: event.clientX, y: event.clientY }
       const inTopZone = event.clientY < 72
       const inRightZone = event.clientX > window.innerWidth - 120
@@ -892,7 +943,7 @@ export default {
     },
     handleCardClick(type, key) {
       // 长按刚打开菜单时不要同时触发卡片编辑
-      if (this.longPressFired) {
+      if (this.longPressFired || this.menuVisible) {
         this.longPressFired = false
         return
       }
@@ -1171,9 +1222,16 @@ export default {
   width: 220px;
 }
 
-.grid-item-manageable {
+.grid-item {
+  -webkit-touch-callout: none;
+}
+
+.grid-item-manageable,
+.grid-item-manageable * {
   touch-action: none;
   cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .grid-item-dragging {

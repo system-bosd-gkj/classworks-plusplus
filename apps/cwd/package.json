@@ -1,7 +1,7 @@
 {
   "name": "@classworks/cwd",
   "productName": "Classworks++ Desktop",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Classworks++ Desktop (CWD) — Electron 22 桌面端，随 Classworks++ 网页版同步更新",
   "main": "src/main.js",

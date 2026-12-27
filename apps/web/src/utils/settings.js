@@ -277,6 +277,12 @@ const settingsDefinitions = {
     icon: 'mdi-format-font',
     // 启用后，作业卡片与时间卡片正文使用楷体显示
   },
+  'display.showUpdateLog': {
+    type: 'boolean',
+    default: true,
+    description: '更新后自动弹出更新日志',
+    icon: 'mdi-text-box-outline',
+  },
   'hitokoto.handwriting': {
     type: 'boolean',
     default: true,
@@ -376,7 +382,7 @@ const settingsDefinitions = {
   'font.size': {
     type: 'number',
     default: 28,
-    validate: (value) => value >= 16 && value <= 48,
+    validate: (value) => value >= 16 && value <= 34,
     description: '字体大小',
     icon: 'mdi-format-size',
   },
@@ -724,6 +730,18 @@ const settingsDefinitions = {
     validate: (value) => value >= 1 && value,
     description: '学号模式最大值',
     icon: 'mdi-numeric',
+  },
+  'randomPicker.excludeNumbers': {
+    type: 'string',
+    default: '',
+    description: '随机点名排除学号（空格 / 逗号 / 斜杠分隔）',
+    icon: 'mdi-account-minus',
+  },
+  'randomPicker.enhancedRandom': {
+    type: 'boolean',
+    default: false,
+    description: '加强随机（联网获取股票 / 天气 / 延迟等熵源）',
+    icon: 'mdi-dice-multiple',
   },
   'randomPicker.minNumber': {
     type: 'number',

@@ -10,7 +10,7 @@
     @click="handleCardClick"
     @contextmenu.prevent="openModeMenu"
     @touchstart.passive="onCardTouchStart"
-    @touchmove.passive="cancelLongPress"
+    @touchmove.passive="onCardTouchMove"
     @touchend="cancelLongPress"
     @touchcancel="cancelLongPress"
   >
@@ -195,7 +195,22 @@
       </v-card>
     </v-dialog>
     <!-- 右键 / 长按：卡片形态切换 -->
-    <v-menu v-model="modeMenuOpen" :position-x="menuX" :position-y="menuY" absolute offset-y>
+    <div
+      v-if="modeMenuOpen"
+      class="time-card-menu-backdrop"
+      @pointerdown.stop="closeModeMenu"
+      @click.stop
+      @contextmenu.prevent.stop="closeModeMenu"
+    />
+    <v-card
+      v-if="modeMenuOpen"
+      class="time-card-menu"
+      :style="menuStyle"
+      elevation="12"
+      rounded="lg"
+      @click.stop
+      @pointerdown.stop
+    >
       <v-list density="compact" min-width="190">
         <v-list-item
           v-for="item in cardModeItems"
@@ -208,7 +223,7 @@
         <v-divider />
         <v-list-item prepend-icon="mdi-cog-outline" title="配置时间" @click="openModeConfig" />
       </v-list>
-    </v-menu>
+    </v-card>
 
     <!-- 倒计时时间配置 -->
     <v-dialog v-model="countdownConfigOpen" max-width="420">
@@ -729,8 +744,12 @@ export default {
         { value: 'alarm', title: '转换为闹钟', icon: 'mdi-alarm' },
       ],
       modeMenuOpen: false,
+      menuOpenedAt: 0,
       menuX: 0,
       menuY: 0,
+      lastTouchPoint: null,
+      lastTouchAt: 0,
+      touchStartPoint: null,
       longPressTimer: null,
       countdownConfigOpen: false,
       alarmConfigOpen: false,
@@ -800,6 +819,16 @@ export default {
     }
   },
   computed: {
+    menuStyle() {
+      const width = 210
+      const height = 250
+      const maxX = Math.max(8, window.innerWidth - width - 8)
+      const maxY = Math.max(8, window.innerHeight - height - 8)
+      return {
+        left: `${Math.min(Math.max(8, this.menuX), maxX)}px`,
+        top: `${Math.min(Math.max(8, this.menuY), maxY)}px`,
+      }
+    },
     // 卡片当前形态下的主显示文字
     cardPrimary() {
       if (this.cardMode === 'countdown') {
@@ -1155,22 +1184,47 @@ export default {
 
     // ---- 卡片形态切换（右键 / 长按） ----
     openModeMenu(event) {
-      const point = event?.touches?.[0] || event?.changedTouches?.[0] || event
-      this.openModeMenuAt(point?.clientX ?? 0, point?.clientY ?? 0)
+      const touch = event?.touches?.[0] || event?.changedTouches?.[0]
+      if (touch) {
+        this.openModeMenuAt(touch.clientX, touch.clientY)
+        return
+      }
+      // 触屏长按触发的原生 contextmenu 可能没有有效坐标，回退到最近一次触摸点
+      const recentTouch = this.lastTouchPoint && Date.now() - this.lastTouchAt < 1500
+      const x = recentTouch && !event?.clientX ? this.lastTouchPoint.x : (event?.clientX ?? 0)
+      const y = recentTouch && !event?.clientY ? this.lastTouchPoint.y : (event?.clientY ?? 0)
+      this.openModeMenuAt(x, y)
     },
     openModeMenuAt(x, y) {
       this.cancelLongPress()
       this.menuX = x
       this.menuY = y
+      this.menuOpenedAt = Date.now()
       this.modeMenuOpen = true
+    },
+    closeModeMenu() {
+      if (Date.now() - this.menuOpenedAt < 300) return
+      this.modeMenuOpen = false
     },
     onCardTouchStart(event) {
       const point = event.touches?.[0]
       if (!point) return
+      this.lastTouchPoint = { x: point.clientX, y: point.clientY }
+      this.lastTouchAt = Date.now()
+      this.touchStartPoint = { x: point.clientX, y: point.clientY }
       this.cancelLongPress()
       this.longPressTimer = setTimeout(() => {
         this.openModeMenuAt(point.clientX, point.clientY)
       }, 600)
+    },
+    onCardTouchMove(event) {
+      if (!this.longPressTimer || !this.touchStartPoint) return
+      const point = event.touches?.[0]
+      if (!point) return
+      const dx = point.clientX - this.touchStartPoint.x
+      const dy = point.clientY - this.touchStartPoint.y
+      // 允许手指轻微偏移，避免长按时因抖动取消
+      if (Math.hypot(dx, dy) > 14) this.cancelLongPress()
     },
     cancelLongPress() {
       if (this.longPressTimer) {
@@ -2046,6 +2100,18 @@ export default {
   background: transparent !important;
   font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.time-card-menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+}
+
+.time-card-menu {
+  position: fixed;
+  z-index: 2001;
+  width: 210px;
 }
 
 </style>

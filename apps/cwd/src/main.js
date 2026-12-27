@@ -10,13 +10,15 @@ const {
   shell,
   dialog,
   powerSaveBlocker,
+  screen,
 } = require('electron')
 const path = require('node:path')
 const fs = require('node:fs')
 const https = require('node:https')
+const { spawn } = require('node:child_process')
 
 const APP_NAME = 'Classworks++'
-const CHANNEL = 'CWD-202612-Beta-2'
+const CHANNEL = 'CWD-202612-Beta-4'
 const REMOTE_URL = 'https://classworksgong.pages.dev/'
 const VERSION_URL = 'https://classworksgong.pages.dev/version.json'
 const OFFICIAL_URL = 'https://classworksplus.pages.dev/'
@@ -29,6 +31,39 @@ const WEB_ROOT = app.isPackaged
   : path.join(__dirname, '..', 'web')
 
 const STATE_NAME = 'cwd-state.json'
+const BOOTSTRAP_NAME = 'cwd-bootstrap.json'
+const DEFAULT_USER_DATA = app.getPath('userData')
+const BOOTSTRAP_PATH = path.join(DEFAULT_USER_DATA, BOOTSTRAP_NAME)
+
+let cardWindows = []
+let sidebarWindow = null
+let pickerWindow = null
+
+function applyBootstrapStorageDir() {
+  try {
+    if (!fs.existsSync(BOOTSTRAP_PATH)) return
+    const config = JSON.parse(fs.readFileSync(BOOTSTRAP_PATH, 'utf8'))
+    const dir = String(config?.storageDir || '').trim()
+    if (!dir || dir === DEFAULT_USER_DATA) return
+    fs.mkdirSync(dir, { recursive: true })
+    app.setPath('userData', dir)
+  } catch (error) {
+    console.warn('[cwd] 读取存储位置失败，使用默认位置:', error.message)
+  }
+}
+
+function saveBootstrapStorageDir(dir) {
+  try {
+    fs.mkdirSync(DEFAULT_USER_DATA, { recursive: true })
+    if (!dir || dir === DEFAULT_USER_DATA) {
+      if (fs.existsSync(BOOTSTRAP_PATH)) fs.unlinkSync(BOOTSTRAP_PATH)
+      return
+    }
+    fs.writeFileSync(BOOTSTRAP_PATH, JSON.stringify({ storageDir: dir }, null, 2), 'utf8')
+  } catch (error) {
+    console.warn('[cwd] 保存存储位置失败:', error.message)
+  }
+}
 
 // 自定义协议按扩展名给出 MIME（不带 charset，交给页面自身 meta 声明）
 const MIME = {
@@ -186,8 +221,72 @@ async function checkAppUpdate(manual = false) {
     defaultId: 0,
     cancelId: 1,
   })
-  if (response === 0) shell.openExternal(info.url)
+  if (response === 0) {
+    try {
+      await downloadAndInstallUpdate(info.url, info.version)
+    } catch (error) {
+      await dialog.showMessageBox(mainWindow, {
+        type: 'error',
+        title: '自动更新失败',
+        message: '安装包下载或启动失败，已为你打开浏览器下载链接。',
+        detail: error.message || '',
+        buttons: ['好'],
+      })
+      shell.openExternal(info.url)
+    }
+  }
   return { updated: true, version: info.version }
+}
+
+/** 下载新安装包并静默启动 NSIS 安装 */
+function downloadAndInstallUpdate(url, version, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) {
+      reject(new Error('重定向次数过多'))
+      return
+    }
+    const req = https.get(url, { headers: { 'User-Agent': 'ClassworksPlusPlus-CWD' }, timeout: 60000 }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
+        res.resume()
+        const next = new URL(res.headers.location, url).toString()
+        downloadAndInstallUpdate(next, version, redirects + 1).then(resolve).catch(reject)
+        return
+      }
+      if (res.statusCode !== 200) {
+        res.resume()
+        reject(new Error(`HTTP ${res.statusCode}`))
+        return
+      }
+      const fileName = `ClassworksDesktop-Setup-${String(version || 'latest').replace(/[^\w.-]/g, '_')}.exe`
+      const target = path.join(app.getPath('temp'), fileName)
+      const file = fs.createWriteStream(target)
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.setTitle(`正在下载更新 ${version || ''}...`)
+      }
+      res.pipe(file)
+      file.on('finish', () => {
+        file.close(() => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.setTitle(`${APP_NAME} Desktop ${CHANNEL}`)
+          }
+          try {
+            const child = spawn(target, ['/S'], { detached: true, stdio: 'ignore' })
+            child.unref()
+            setTimeout(() => app.quit(), 600)
+            resolve(target)
+          } catch (error) {
+            reject(error)
+          }
+        })
+      })
+      file.on('error', reject)
+    })
+    req.on('timeout', () => {
+      req.destroy()
+      reject(new Error('下载超时'))
+    })
+    req.on('error', reject)
+  })
 }
 
 /** 清掉 HTTP 缓存与 Service Worker 缓存，保证和网页版发布保持一致 */
@@ -474,6 +573,189 @@ function loadOffline() {
   mainWindow.loadURL(`${SCHEME}://${HOST}/`)
 }
 
+function hideScrollbars(win) {
+  if (!win || win.isDestroyed()) return
+  win.webContents.on('dom-ready', () => {
+    win.webContents
+      .insertCSS(
+        '::-webkit-scrollbar{width:0!important;height:0!important;display:none!important}html{scrollbar-width:none!important;-ms-overflow-style:none!important}',
+      )
+      .catch(() => {})
+  })
+}
+
+function applyWindowLayer(win, layer) {
+  if (!win || win.isDestroyed()) return
+  if (layer === 'top') {
+    win.setAlwaysOnTop(true, 'floating')
+    return
+  }
+  win.setAlwaysOnTop(false)
+  if (layer === 'bottom' && process.platform === 'win32') {
+    try {
+      const buffer = win.getNativeWindowHandle()
+      const hwnd =
+        buffer.length >= 8 ? buffer.readBigUInt64LE(0).toString() : String(buffer.readUInt32LE(0))
+      const script =
+        'Add-Type -MemberDefinition \'[DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);\' -Name U32 -Namespace Win32; ' +
+        `[Win32.U32]::SetWindowPos([IntPtr]${hwnd}, [IntPtr]1, 0, 0, 0, 0, 3)`
+      spawn('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', script], {
+        windowsHide: true,
+      }).unref()
+    } catch (error) {
+      console.warn('[cwd] 置底失败:', error.message)
+    }
+  }
+}
+
+function createFloatingWindow({
+  width,
+  height,
+  x,
+  y,
+  title,
+  transparent = false,
+  alwaysOnTop = false,
+  opacity = 1,
+  query = '',
+}) {
+  const win = new BrowserWindow({
+    width,
+    height,
+    x,
+    y,
+    minWidth: 220,
+    minHeight: 140,
+    show: false,
+    title: title || APP_NAME,
+    frame: false,
+    transparent,
+    backgroundColor: transparent ? '#00000000' : '#202020',
+    resizable: true,
+    alwaysOnTop,
+    hasShadow: !transparent,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+      spellcheck: false,
+      backgroundThrottling: true,
+    },
+  })
+  hideScrollbars(win)
+  if (opacity && opacity < 1) win.setOpacity(Math.max(0.2, Math.min(1, Number(opacity) || 1)))
+  if (alwaysOnTop) win.setAlwaysOnTop(true, 'floating')
+  win.once('ready-to-show', () => win.show())
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('did-fail-load', (_event, errorCode, _desc, _url, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return
+    if (hasOfflineAssets()) win.loadURL(`${SCHEME}://${HOST}/floating?${query}`)
+  })
+  if (process.env.CWD_FORCE_OFFLINE === '1' && hasOfflineAssets()) {
+    win.loadURL(`${SCHEME}://${HOST}/floating?${query}`)
+  } else {
+    win.loadURL(`${REMOTE_URL}floating?${query}`)
+  }
+  return win
+}
+
+function closeCardWindows() {
+  cardWindows.forEach((win) => {
+    if (win && !win.isDestroyed()) win.close()
+  })
+  cardWindows = []
+}
+
+function openCardWindows(subjects = [], options = {}) {
+  closeCardWindows()
+  const list = Array.isArray(subjects) && subjects.length ? subjects : ['']
+  const display = screen.getPrimaryDisplay().workArea
+  const layer = options.layer || 'top'
+  const opacity = Number(options.opacity) || 0.82
+  const max = Math.min(list.length, 10)
+  for (let i = 0; i < max; i++) {
+    const raw = list[i]
+    const subject = typeof raw === 'string' ? raw : raw?.name || ''
+    const query = `view=cards${subject ? `&subject=${encodeURIComponent(subject)}` : ''}`
+    const width = 340
+    const height = 240
+    const x = Math.min(display.x + display.width - width - 20, display.x + 24 + (i % 4) * 36)
+    const y = Math.min(display.y + display.height - height - 20, display.y + 40 + Math.floor(i / 4) * 36)
+    const win = createFloatingWindow({
+      width,
+      height,
+      x,
+      y,
+      title: subject ? `${subject} - 作业` : '卡片视图',
+      transparent: true,
+      alwaysOnTop: layer === 'top',
+      opacity,
+      query,
+    })
+    applyWindowLayer(win, layer)
+    cardWindows.push(win)
+    win.on('closed', () => {
+      cardWindows = cardWindows.filter((item) => item !== win)
+    })
+  }
+  return cardWindows.length
+}
+
+function openSidebarWindow(options = {}) {
+  if (sidebarWindow && !sidebarWindow.isDestroyed()) sidebarWindow.close()
+  const display = screen.getPrimaryDisplay().workArea
+  const width = 380
+  const height = Math.min(820, Math.max(360, display.height - 80))
+  const x = display.x + display.width - width - 20
+  const y = display.y + 40
+  const layer = options.layer || 'top'
+  const win = createFloatingWindow({
+    width,
+    height,
+    x,
+    y,
+    title: '边栏视图',
+    transparent: true,
+    alwaysOnTop: layer === 'top',
+    opacity: Number(options.opacity) || 0.82,
+    query: 'view=sidebar',
+  })
+  applyWindowLayer(win, layer)
+  sidebarWindow = win
+  win.on('closed', () => {
+    sidebarWindow = null
+  })
+  return true
+}
+
+function openPickerWindow() {
+  if (pickerWindow && !pickerWindow.isDestroyed()) {
+    pickerWindow.show()
+    pickerWindow.focus()
+    return true
+  }
+  const win = createFloatingWindow({
+    width: 560,
+    height: 780,
+    title: '随机点名',
+    transparent: false,
+    alwaysOnTop: true,
+    opacity: 1,
+    query: 'view=picker',
+  })
+  pickerWindow = win
+  win.on('closed', () => {
+    pickerWindow = null
+    const state = readState()
+    if (state.pickerWindowEnabled) writeState({ ...state, pickerWindowEnabled: false })
+  })
+  return true
+}
+
 function createWindow() {
   openSplash()
   const state = readState()
@@ -501,8 +783,11 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
       spellcheck: false,
+      backgroundThrottling: true,
     },
   })
+  hideScrollbars(mainWindow)
+  applyWindowLayer(mainWindow, state.windowLayer || 'normal')
 
   if (state.maximized) mainWindow.maximize()
 
@@ -673,6 +958,9 @@ function createTray() {
       Menu.buildFromTemplate([
         { label: '显示主界面', click: showMainWindow },
         { label: '全屏切换', click: toggleFullscreen },
+        { label: '随机点名浮窗', click: () => openPickerWindow() },
+        { label: '卡片视图', click: () => openCardWindows([], { layer: 'top' }) },
+        { label: '边栏视图', click: () => openSidebarWindow({ layer: 'top' }) },
         { type: 'separator' },
         { label: '检查更新', click: () => checkForUpdates(true) },
         { type: 'separator' },
@@ -842,12 +1130,15 @@ function registerPermissions() {
   })
 }
 
+applyBootstrapStorageDir()
+
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
   app.quit()
 } else {
   app.setAppUserModelId('com.classworks.plusplus.cwd')
   app.commandLine.appendSwitch('force-color-profile', 'srgb')
+  app.commandLine.appendSwitch('js-flags', '--max-old-space-size=512')
 
   app.on('second-instance', () => {
     if (!mainWindow) return
@@ -887,9 +1178,59 @@ if (!gotLock) {
       if (/^https?:\/\//i.test(String(url || ''))) return shell.openExternal(url)
       return null
     })
+    ipcMain.handle('cwd:get-settings', () => {
+      const state = readState()
+      return {
+        autoLaunch: isAutoLaunchEnabled(),
+        windowLayer: state.windowLayer || 'normal',
+        storageDir: app.getPath('userData'),
+        pickerWindow: Boolean(pickerWindow && !pickerWindow.isDestroyed()),
+      }
+    })
+    ipcMain.handle('cwd:set-auto-launch', (_event, enabled) => {
+      const ok = setAutoLaunch(Boolean(enabled))
+      if (ok) writeState({ ...readState(), autoLaunch: Boolean(enabled) })
+      return ok
+    })
+    ipcMain.handle('cwd:set-window-layer', (_event, layer) => {
+      const value = ['normal', 'top', 'bottom'].includes(layer) ? layer : 'normal'
+      writeState({ ...readState(), windowLayer: value })
+      applyWindowLayer(mainWindow, value)
+      return true
+    })
+    ipcMain.handle('cwd:choose-storage-dir', async () => {
+      const result = await dialog.showOpenDialog(mainWindow, {
+        title: '选择数据存储位置',
+        properties: ['openDirectory', 'createDirectory'],
+      })
+      if (result.canceled || !result.filePaths?.[0]) return null
+      const dir = result.filePaths[0]
+      saveBootstrapStorageDir(dir)
+      return { storageDir: dir, needRestart: dir !== app.getPath('userData') }
+    })
+    ipcMain.handle('cwd:open-storage-dir', () => shell.openPath(app.getPath('userData')))
+    ipcMain.handle('cwd:relaunch', () => {
+      app.relaunch()
+      app.exit(0)
+    })
+    ipcMain.handle('cwd:set-picker-window', (_event, enabled) => {
+      const value = Boolean(enabled)
+      writeState({ ...readState(), pickerWindowEnabled: value })
+      if (value) openPickerWindow()
+      else if (pickerWindow && !pickerWindow.isDestroyed()) pickerWindow.close()
+      return true
+    })
+    ipcMain.handle('cwd:open-card-view', (_event, payload = {}) => {
+      return openCardWindows(payload.subjects || [], payload.options || {})
+    })
+    ipcMain.handle('cwd:open-sidebar-view', (_event, options = {}) => {
+      return openSidebarWindow(options || {})
+    })
 
     createWindow()
     createTray()
+    const bootState = readState()
+    if (bootState.pickerWindowEnabled) openPickerWindow()
     if (app.isPackaged) {
       setTimeout(() => {
         checkAppUpdate(false)

@@ -173,6 +173,13 @@ export default {
             hitokotoCategories: Array.isArray(data.hitokotoCategories)
               ? data.hitokotoCategories
               : [],
+            weights:
+              data.weights && typeof data.weights === 'object' ? { ...data.weights } : {},
+            customLines: String(data.customTxt || '')
+              .split(/\r?\n/)
+              .map((line) => line.trim())
+              .filter(Boolean),
+            customName: data.customTxtName || '自定义 TXT',
           }
         }
       } catch (e) {
@@ -195,6 +202,88 @@ export default {
       this.saveCachedSentence()
       return true
     },
+    showLocalSentence() {
+      const entry = LOCAL_SENTENCES[Math.floor(Math.random() * LOCAL_SENTENCES.length)]
+      if (!entry) return false
+      this.sentence = entry.content
+      this.author = entry.author
+      this.origin = entry.origin
+      this.isWord = false
+      this.saveCachedSentence()
+      return true
+    },
+    showCustomSentence() {
+      const lines = this.kvConfig.customLines || []
+      if (!lines.length) return false
+      const content = lines[Math.floor(Math.random() * lines.length)]
+      if (!content) return false
+      const combinedWords = [...GLOBAL_SENSITIVE_WORDS, ...this.kvConfig.sensitiveWords]
+      if (combinedWords.some((word) => word && content.includes(word))) return false
+      this.sentence = content
+      this.author = ''
+      this.origin = this.kvConfig.customName || '自定义 TXT'
+      this.isWord = false
+      this.saveCachedSentence()
+      return true
+    },
+    pickWeightedSource(pool) {
+      const weights = this.kvConfig.weights || {}
+      const weighted = pool.map((source) => {
+        const value = Number(weights[source])
+        return { source, weight: Number.isFinite(value) && value > 0 ? value : 20 }
+      })
+      const total = weighted.reduce((sum, item) => sum + item.weight, 0)
+      if (total <= 0) return pool[Math.floor(Math.random() * pool.length)]
+      let roll = Math.random() * total
+      for (const item of weighted) {
+        roll -= item.weight
+        if (roll <= 0) return item.source
+      }
+      return weighted[weighted.length - 1].source
+    },
+    async fetchOnlineSource(source) {
+      if (source === 'hitokoto') {
+        const params = new URLSearchParams()
+        const categories = this.kvConfig.hitokotoCategories
+        if (Array.isArray(categories) && categories.length > 0) {
+          categories.forEach((cat) => params.append('c', cat))
+        }
+        const url = 'https://v1.hitokoto.cn/' + (params.toString() ? '?' + params.toString() : '')
+        const res = await axios.get(url)
+        const data = res.data || {}
+        return { content: data.hitokoto, author: data.from_who, origin: data.from }
+      }
+      if (source === 'zhaoyu') {
+        const res = await axios.get('https://hub.saintic.com/openservice/sentence/all.json')
+        if (res.data?.success) {
+          const data = res.data.data || {}
+          return {
+            content: data.sentence || data.content || data.name,
+            author: data.author,
+            origin: data.name || data.origin,
+          }
+        }
+        return null
+      }
+      if (source === 'jinrishici') {
+        if (!this.kvConfig.jinrishiciToken) return null
+        const res = await axios.get(
+          'https://v2.jinrishici.com/one.json?client=npm-sdk/1.0&X-User-Token=' +
+            encodeURIComponent(this.kvConfig.jinrishiciToken),
+          {},
+        )
+        if (res.data?.status === 'success') {
+          const data = res.data.data || {}
+          return {
+            content: data.content,
+            author: data.origin?.author,
+            origin: data.origin?.title,
+          }
+        }
+        return null
+      }
+      return null
+    },
     stopTimer() {
       if (this.timer) clearInterval(this.timer)
     },
@@ -202,104 +291,83 @@ export default {
       if (this.loading) return
       this.loading = true
       try {
-        // 断网时只显示英语单词，不请求一言接口
         const online = await checkOnline()
-        if (!online) {
-          this.showEnglishWord()
-          return
+        const englishEnabled = SettingsManager.getSetting('hitokoto.englishWords') !== false
+        const customAvailable = (this.kvConfig.customLines || []).length > 0
+
+        const available = []
+        for (const source of this.kvConfig.sources || []) {
+          if (['hitokoto', 'zhaoyu', 'jinrishici'].includes(source)) available.push(source)
         }
-        // 约 35% 概率展示中考 / 高考必背英文单词
-        if (SettingsManager.getSetting('hitokoto.englishWords') !== false && Math.random() < 0.35) {
-          this.showEnglishWord()
+        if (englishEnabled) available.push('english')
+        if (customAvailable) available.push('custom')
+
+        let pool = online
+          ? available
+          : available.filter((source) => source === 'english' || source === 'custom')
+
+        if (!pool.length) {
+          if (!this.showLocalSentence()) {
+            if (!this.restoreCachedSentence()) {
+              this.sentence = '获取失败'
+              this.author = ''
+              this.origin = ''
+            }
+          }
           return
         }
 
-        // 约 45% 概率使用本地诗句库，其余走在线接口，降低重复率并保证离线可用
-        if (Math.random() < 0.45) {
-          const entry = LOCAL_SENTENCES[Math.floor(Math.random() * LOCAL_SENTENCES.length)]
-          if (entry) {
-            this.sentence = entry.content
-            this.author = entry.author
-            this.origin = entry.origin
+        const failed = new Set()
+        while (pool.some((source) => !failed.has(source))) {
+          const remaining = pool.filter((source) => !failed.has(source))
+          const source = this.pickWeightedSource(remaining)
+
+          if (source === 'english') {
+            if (this.showEnglishWord()) return
+            failed.add(source)
+            continue
+          }
+          if (source === 'custom') {
+            if (this.showCustomSentence()) return
+            failed.add(source)
+            continue
+          }
+
+          try {
+            const result = await this.fetchOnlineSource(source)
+            const content = result?.content
+            if (!content) {
+              failed.add(source)
+              continue
+            }
+            const combinedWords = [...GLOBAL_SENSITIVE_WORDS, ...this.kvConfig.sensitiveWords]
+            if (combinedWords.some((word) => word && content.includes(word))) {
+              failed.add(source)
+              continue
+            }
+            this.sentence = content
+            this.author = result.author || ''
+            this.origin = result.origin || '未知'
             this.isWord = false
             this.saveCachedSentence()
             return
+          } catch (error) {
+            console.warn(`Failed to fetch sentence from ${source}`, error)
+            failed.add(source)
           }
         }
 
-        // Pick random source
-        const sources = this.kvConfig.sources
-        const source = sources[Math.floor(Math.random() * sources.length)]
-
-        let data = null
-        let content = ''
-        let author = ''
-        let origin = ''
-
-        if (source === 'hitokoto') {
-          const params = new URLSearchParams()
-          const categories = this.kvConfig.hitokotoCategories
-          if (Array.isArray(categories) && categories.length > 0) {
-            categories.forEach((cat) => params.append('c', cat))
+        // 所有在线源失败时回退本地诗句 / 英语单词 / 上次缓存
+        if (!this.showLocalSentence() && englishEnabled && this.showEnglishWord()) return
+        if (!this.sentence || this.sentence === '获取失败') {
+          if (!this.restoreCachedSentence()) {
+            this.sentence = '获取失败'
+            this.author = ''
+            this.origin = ''
           }
-          const url = 'https://v1.hitokoto.cn/' + (params.toString() ? '?' + params.toString() : '')
-          const res = await axios.get(url)
-          data = res.data
-          content = data.hitokoto
-          author = data.from_who
-          origin = data.from
-        } else if (source === 'zhaoyu') {
-          const res = await axios.get('https://hub.saintic.com/openservice/sentence/all.json')
-          if (res.data.success) {
-            data = res.data.data
-            content = data.sentence || data.content || data.name
-            author = data.author
-            origin = data.name || data.origin
-          }
-        } else if (source === 'jinrishici') {
-          if (this.kvConfig.jinrishiciToken) {
-            const res = await axios.get(
-              'https://v2.jinrishici.com/one.json?client=npm-sdk/1.0&X-User-Token=' +
-                encodeURIComponent(this.kvConfig.jinrishiciToken),
-              {},
-            )
-            if (res.data.status === 'success') {
-              data = res.data.data
-              content = data.content
-              author = data.origin.author
-              origin = data.origin.title
-            }
-          } else {
-            // Token missing, maybe retry with another source or just fail silently
-            // For now, let's just log it. The settings page should handle token generation.
-            console.warn(
-              'Jinrishici token missing. Please enable it in settings to generate a token.',
-            )
-            // Retry to pick another source to avoid empty card
-            this.loading = false
-            return this.fetchSentence()
-          }
-        }
-
-        if (content) {
-          // Sensitive word check (global + KV)
-          const combinedWords = [...GLOBAL_SENSITIVE_WORDS, ...this.kvConfig.sensitiveWords]
-          const hasSensitiveWord = combinedWords.some((word) => word && content.includes(word))
-          if (hasSensitiveWord) {
-            // Retry
-            this.loading = false
-            return this.fetchSentence()
-          }
-
-          this.sentence = content
-          this.author = author || ''
-          this.origin = origin || '未知'
-          this.isWord = false
-          this.saveCachedSentence()
         }
       } catch (e) {
         console.error('Failed to fetch sentence', e)
-        // 无网络时保留上次成功加载的一言
         if (!this.sentence || this.sentence === '获取失败') {
           if (!this.restoreCachedSentence()) {
             this.sentence = '获取失败'

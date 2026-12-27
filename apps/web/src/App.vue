@@ -43,6 +43,12 @@
     <global-message />
     <system-notice-banner />
     <rate-limit-modal />
+    <update-log-dialog
+      v-model="updateLogOpen"
+      :changelog="updateLogItems"
+      :version="updateLogVersion"
+      @disable="disableUpdateLog"
+    />
 
     <!-- Liquid Glass 性能回退提示 -->
     <v-snackbar v-model="perfSnackbar" :timeout="15000" color="warning" location="top">
@@ -66,9 +72,10 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useTheme } from 'vuetify'
 import { getSetting, setSetting, watchSettings } from '@/utils/settings'
-import { recordCurrentVersion } from '@/utils/pwaVersions'
+import { LATEST_CHANGELOG, recordCurrentVersion } from '@/utils/pwaVersions'
 import RateLimitModal from '@/components/RateLimitModal.vue'
 import SystemNoticeBanner from '@/components/SystemNoticeBanner.vue'
+import UpdateLogDialog from '@/components/UpdateLogDialog.vue'
 import { DEFAULT_GLASS_WALLPAPER, loadGlassWallpaper } from '@/components/glass/glassContext'
 import {
   disableGlassAutoApply,
@@ -78,6 +85,43 @@ import { applyFontSettings, loadCustomFonts } from '@/utils/fonts'
 import { getBackgroundVideoUrl } from '@/utils/backgroundMedia'
 
 const theme = useTheme()
+
+// ---- 更新日志弹窗 ----
+const UPDATE_LOG_SEEN_KEY = 'classworks-update-log-seen'
+const updateLogOpen = ref(false)
+const updateLogItems = ref([])
+const updateLogVersion = ref('')
+
+function markUpdateLogSeen() {
+  try {
+    localStorage.setItem(UPDATE_LOG_SEEN_KEY, String(__CW_VERSION__))
+  } catch {
+    /* ignore */
+  }
+}
+
+function checkUpdateLog() {
+  try {
+    if (getSetting('display.showUpdateLog') === false) return
+    const seen = localStorage.getItem(UPDATE_LOG_SEEN_KEY)
+    if (seen === String(__CW_VERSION__)) return
+    if (!Array.isArray(LATEST_CHANGELOG) || !LATEST_CHANGELOG.length) return
+    updateLogItems.value = [...LATEST_CHANGELOG]
+    updateLogVersion.value = String(__CW_VERSION__)
+    updateLogOpen.value = true
+  } catch {
+    /* ignore */
+  }
+}
+
+function disableUpdateLog() {
+  setSetting('display.showUpdateLog', false)
+  markUpdateLogSeen()
+}
+
+watch(updateLogOpen, (open) => {
+  if (!open) markUpdateLogSeen()
+})
 
 const BING_DAILY_WALLPAPER =
   'https://bing.biturl.top/?resolution=1920&format=image&index=0&mkt=zh-CN'
@@ -521,6 +565,7 @@ onMounted(() => {
 
   // 记录 PWA 版本并尝试保存本地快照（失败不影响使用）
   recordCurrentVersion().catch(() => {})
+  checkUpdateLog()
 
   loadBgSettings()
 
@@ -717,9 +762,11 @@ body:not(.theme-liquid) .glass-card {
 }
 
 body:not(.theme-liquid) .time-card,
-body:not(.theme-liquid) .hitokoto-card {
-  /* 时间 / 一言卡片与作业卡片保持一致的透出壁纸效果（约 82% 不透明） */
-  background: rgba(var(--v-theme-surface), 0.82) !important;
+body:not(.theme-liquid) .hitokoto-card,
+body:not(.theme-liquid) .ci-bar,
+body:not(.theme-liquid) .v-app-bar {
+  /* 时间 / 一言 / 课程表 / 顶栏与作业卡片保持一致的透明度（72%） */
+  background: rgba(var(--v-theme-surface), 0.72) !important;
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
   background-clip: padding-box;
@@ -727,12 +774,29 @@ body:not(.theme-liquid) .hitokoto-card {
 }
 
 body:not(.theme-liquid) .v-theme--dark .time-card,
-body:not(.theme-liquid) .v-theme--dark .hitokoto-card {
-  background: rgba(var(--v-theme-surface), 0.86) !important;
+body:not(.theme-liquid) .v-theme--dark .hitokoto-card,
+body:not(.theme-liquid) .v-theme--dark .ci-bar,
+body:not(.theme-liquid) .v-theme--dark .v-app-bar {
+  background: rgba(var(--v-theme-surface), 0.68) !important;
 }
 
 body:not(.theme-liquid) .v-theme--dark .glass-card {
   background: rgba(var(--v-theme-surface), 0.68) !important;
+}
+
+/* 下方空科目卡片与“点击添加作业”也使用主题设定的作业字体 */
+body .empty-subjects,
+body .empty-subjects *,
+body .empty-subject-card,
+body .empty-subject-card * {
+  font-family: var(--cw-font-homework, inherit) !important;
+}
+
+/* 避免字号过大时内容溢出遮挡 */
+body .glass-card .homework-text,
+body .glass-card .homework-item {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 /* 百宝箱：作业卡片与时间卡片使用楷体 */

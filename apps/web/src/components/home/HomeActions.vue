@@ -1,7 +1,7 @@
 <template>
   <div class="d-flex flex-wrap align-center mt-4 home-actions">
     <v-btn
-      v-for="action in frequentActions"
+      v-for="action in barActions"
       :key="action.id"
       :color="action.color"
       :loading="action.id === 'upload' && loadingUpload"
@@ -38,6 +38,14 @@
         <div class="launchpad__title">全部功能</div>
         <div class="launchpad__hint">滚轮或左右滑动翻页 · 按使用次数排序</div>
         <v-spacer />
+        <v-btn
+          prepend-icon="mdi-playlist-edit"
+          size="small"
+          variant="text"
+          @click="openEditor"
+        >
+          编辑排序
+        </v-btn>
         <v-btn icon="mdi-close" size="large" variant="text" @click="moreOpen = false" />
       </div>
 
@@ -78,6 +86,131 @@
     </div>
   </v-dialog>
 
+  <!-- 导入 / 导出方式选择 -->
+  <v-dialog v-model="importExportOpen" max-width="480">
+    <v-card rounded="xl">
+      <v-card-title class="d-flex align-center">
+        <v-icon class="mr-2" color="primary"> mdi-swap-horizontal </v-icon>
+        导入 / 导出
+        <v-spacer />
+        <v-btn icon="mdi-close" variant="text" @click="importExportOpen = false" />
+      </v-card-title>
+      <v-card-text>
+        <div class="text-caption text-medium-emphasis mb-2">请选择要执行的导入或导出方式</div>
+        <v-list density="comfortable">
+          <template v-if="showUafTransferButton">
+            <v-list-item
+              prepend-icon="mdi-file-import-outline"
+              title="导入 UAF"
+              :disabled="uafTransferLoading"
+              @click="runImportExport('open-uaf-import')"
+            />
+            <v-list-item
+              prepend-icon="mdi-file-export-outline"
+              title="导出 UAF"
+              :disabled="uafTransferLoading"
+              @click="runImportExport('open-uaf-export')"
+            />
+            <v-divider class="my-1" />
+          </template>
+          <v-list-item
+            prepend-icon="mdi-file-image-outline"
+            title="导出 PNG"
+            @click="runImportExport('export-board', 'png')"
+          />
+          <v-list-item
+            prepend-icon="mdi-file-document-outline"
+            title="导出 TXT"
+            @click="runImportExport('export-board', 'txt')"
+          />
+          <v-list-item
+            prepend-icon="mdi-file-delimited-outline"
+            title="导出 CSV"
+            @click="runImportExport('export-board', 'csv')"
+          />
+          <v-list-item
+            prepend-icon="mdi-file-word-outline"
+            title="导出 RTF"
+            @click="runImportExport('export-board', 'rtf')"
+          />
+          <v-list-item
+            prepend-icon="mdi-image-outline"
+            title="导出 JPEG"
+            @click="runImportExport('export-board', 'jpeg')"
+          />
+        </v-list>
+      </v-card-text>
+    </v-card>
+  </v-dialog>
+
+  <!-- 自定义快捷栏：仿苹果列表编辑（拖动排序 / 加号添加 / 减号移除） -->
+  <v-dialog v-model="editorOpen" max-width="560">
+    <v-card rounded="xl">
+      <v-card-title class="d-flex align-center">
+        <v-icon class="mr-2" color="primary"> mdi-playlist-edit </v-icon>
+        自定义快捷栏
+        <v-spacer />
+        <v-btn icon="mdi-close" variant="text" @click="editorOpen = false" />
+      </v-card-title>
+      <v-card-subtitle>拖动右侧三横线调整顺序；点击减号移除，点击加号添加</v-card-subtitle>
+      <v-card-text class="action-editor__body">
+        <div class="action-editor__section-title">快捷栏（按显示顺序）</div>
+        <div v-if="!editorAddedActions.length" class="action-editor__empty">
+          快捷栏为空，可从下方添加功能
+        </div>
+        <div
+          v-for="(action, index) in editorAddedActions"
+          :key="action.id"
+          :data-editor-index="index"
+          class="action-editor__row"
+          :class="{ 'action-editor__row--dragging': editorDragIndex === index }"
+        >
+          <v-btn
+            color="error"
+            icon="mdi-minus-circle"
+            size="small"
+            title="从快捷栏移除"
+            variant="text"
+            @click="removeFromBar(action.id)"
+          />
+          <v-icon :class="`text-${action.color}`" :icon="action.icon" size="22" />
+          <span class="action-editor__label">{{ action.title }}</span>
+          <v-spacer />
+          <span
+            class="action-editor__handle"
+            title="拖动排序"
+            @pointerdown.prevent="startEditorDrag(index, $event)"
+            @touchmove.prevent
+          >
+            <v-icon icon="mdi-menu" size="20" />
+          </span>
+        </div>
+
+        <v-divider class="my-3" />
+
+        <div class="action-editor__section-title">可添加的功能</div>
+        <div v-if="!editorAvailableActions.length" class="action-editor__empty">已全部添加</div>
+        <div v-for="action in editorAvailableActions" :key="action.id" class="action-editor__row">
+          <v-btn
+            color="success"
+            icon="mdi-plus-circle"
+            size="small"
+            title="添加到快捷栏"
+            variant="text"
+            @click="addToBar(action.id)"
+          />
+          <v-icon :class="`text-${action.color}`" :icon="action.icon" size="22" />
+          <span class="action-editor__label">{{ action.title }}</span>
+        </div>
+      </v-card-text>
+      <v-card-actions>
+        <v-btn variant="text" @click="resetBarOrder">恢复默认排序</v-btn>
+        <v-spacer />
+        <v-btn color="primary" variant="text" @click="editorOpen = false">完成</v-btn>
+      </v-card-actions>
+    </v-card>
+  </v-dialog>
+
   <v-dialog v-model="helpOpen" max-width="620" scrollable>
     <v-card rounded="xl">
       <v-card-title class="d-flex align-center">
@@ -90,7 +223,7 @@
         <p><b>编辑作业</b>：点击科目卡片，按行输入作业内容；回车换行，保存后自动同步。</p>
         <p><b>同步</b>：底部「上传」把本机修改同步到云端；显示「同步完成」表示已是最新。</p>
         <p><b>更多</b>：点击「更多」打开启动台，滚轮或左右滑动可翻页。</p>
-        <p><b>未完成统计</b>：在「更多 → 未完成统计」中按作业本添加，学号用空格分隔。</p>
+        <p><b>未完成统计</b>：在「更多 → 未完成统计」中按作业本添加，学号用空格分隔；每本作业本会作为一张卡片显示在作业板中，并云同步至 KV。</p>
         <p><b>导出</b>：在启动台中选择导出 CSV / TXT / RTF / PNG / JPEG，导出当前日期的作业；RTF 可直接用 Word 打开，JPEG 体积比 PNG 小。</p>
         <p><b>外观</b>：右下角悬浮工具栏可切换主题、字号、字体与强调色。</p>
         <p><b>快捷键</b>：F11 全屏；桌面版 F12 打开开发者工具。</p>
@@ -125,10 +258,27 @@
 
 <script>
 const CWD_DOWNLOAD_URL =
-  'https://github.com/system-bosd-gkj/classworks-plusplus/releases/download/cwd-202612-beta2/ClassworksDesktop-Setup-1.1.0.exe'
+  'https://classworks-cwd.pages.dev/gh/cwd-202612-beta4/ClassworksDesktop-Setup-1.2.0.exe'
 
 const USAGE_KEY = 'classworks-home-action-usage'
-const FREQUENT_COUNT = 4
+const BAR_ORDER_KEY = 'classworks-home-action-order-v1'
+const DEFAULT_BAR_ORDER = [
+  'fullscreen',
+  'upload',
+  'import-export',
+  'cwd-download',
+  'unfinished-stats',
+  'future-homework',
+]
+const LEGACY_EXPORT_ACTION_IDS = [
+  'uaf-export',
+  'uaf-import',
+  'export-png',
+  'export-txt',
+  'export-csv',
+  'export-rtf',
+  'export-jpeg',
+]
 
 function readUsage() {
   try {
@@ -138,6 +288,28 @@ function readUsage() {
   } catch {
     return {}
   }
+}
+
+function readBarOrder() {
+  try {
+    const raw = localStorage.getItem(BAR_ORDER_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (Array.isArray(parsed)) {
+      const list = parsed.filter((id) => typeof id === 'string')
+      let hasImportExport = list.includes('import-export')
+      return list
+        .map((id) => {
+          if (!LEGACY_EXPORT_ACTION_IDS.includes(id)) return id
+          if (hasImportExport) return null
+          hasImportExport = true
+          return 'import-export'
+        })
+        .filter(Boolean)
+    }
+  } catch {
+    /* ignore */
+  }
+  return [...DEFAULT_BAR_ORDER]
 }
 
 export default {
@@ -181,6 +353,10 @@ export default {
       moreOpen: false,
       helpOpen: false,
       usage: readUsage(),
+      barOrder: readBarOrder(),
+      importExportOpen: false,
+      editorOpen: false,
+      editorDragIndex: -1,
       page: 0,
       pageSize: 18,
       wheelLockUntil: 0,
@@ -275,61 +451,15 @@ export default {
           run: () => this.$emit('open-unfinished-stats'),
         })
       }
-      if (this.showUafTransferButton) {
-        list.push({
-          id: 'uaf-export',
-          title: '导出 UAF',
-          icon: 'mdi-file-export-outline',
-          color: 'indigo',
-          disabled: this.uafTransferLoading,
-          run: () => this.$emit('open-uaf-export'),
-        })
-        list.push({
-          id: 'uaf-import',
-          title: '导入 UAF',
-          icon: 'mdi-file-import-outline',
-          color: 'indigo',
-          disabled: this.uafTransferLoading,
-          run: () => this.$emit('open-uaf-import'),
-        })
-      }
-      list.push(
-        {
-          id: 'export-csv',
-          title: '导出 CSV',
-          icon: 'mdi-file-delimited-outline',
-          color: 'teal-darken-1',
-          run: () => this.$emit('export-board', 'csv'),
+      list.push({
+        id: 'import-export',
+        title: '导入/导出',
+        icon: 'mdi-swap-horizontal',
+        color: 'teal-darken-1',
+        run: () => {
+          this.importExportOpen = true
         },
-        {
-          id: 'export-txt',
-          title: '导出 TXT',
-          icon: 'mdi-file-document-outline',
-          color: 'teal',
-          run: () => this.$emit('export-board', 'txt'),
-        },
-        {
-          id: 'export-rtf',
-          title: '导出 RTF',
-          icon: 'mdi-file-word-outline',
-          color: 'teal-darken-2',
-          run: () => this.$emit('export-board', 'rtf'),
-        },
-        {
-          id: 'export-png',
-          title: '导出 PNG',
-          icon: 'mdi-file-image-outline',
-          color: 'teal-lighten-1',
-          run: () => this.$emit('export-board', 'png'),
-        },
-        {
-          id: 'export-jpeg',
-          title: '导出 JPEG',
-          icon: 'mdi-image-outline',
-          color: 'cyan-lighten-1',
-          run: () => this.$emit('export-board', 'jpeg'),
-        },
-      )
+      })
       if (!this.isDesktopApp) {
         list.push({
           id: 'pwa',
@@ -375,9 +505,15 @@ export default {
         return diff === 0 ? indexOf.get(a.id) - indexOf.get(b.id) : diff
       })
     },
-    frequentActions() {
-      // 从未点过时按默认顺序展示前 4 个
-      return this.sortedActions.slice(0, FREQUENT_COUNT)
+    barActions() {
+      const map = new Map(this.allActions.map((action) => [action.id, action]))
+      return this.barOrder.map((id) => map.get(id)).filter(Boolean)
+    },
+    editorAddedActions() {
+      return this.barActions
+    },
+    editorAvailableActions() {
+      return this.allActions.filter((action) => !this.barOrder.includes(action.id))
     },
     pages() {
       const size = Math.max(1, this.pageSize)
@@ -406,8 +542,77 @@ export default {
   },
   beforeUnmount() {
     window.removeEventListener('resize', this.updatePageSize)
+    this.endEditorDrag()
   },
   methods: {
+    saveBarOrder() {
+      try {
+        localStorage.setItem(BAR_ORDER_KEY, JSON.stringify(this.barOrder))
+      } catch {
+        /* ignore */
+      }
+    },
+    openEditor() {
+      this.moreOpen = false
+      this.editorOpen = true
+    },
+    runImportExport(eventName, payload) {
+      this.importExportOpen = false
+      if (payload === undefined) this.$emit(eventName)
+      else this.$emit(eventName, payload)
+    },
+    addToBar(id) {
+      if (this.barOrder.includes(id)) return
+      this.barOrder = [...this.barOrder, id]
+      this.saveBarOrder()
+    },
+    removeFromBar(id) {
+      this.barOrder = this.barOrder.filter((item) => item !== id)
+      this.saveBarOrder()
+    },
+    resetBarOrder() {
+      this.barOrder = [...DEFAULT_BAR_ORDER]
+      this.saveBarOrder()
+    },
+    startEditorDrag(index, event) {
+      this.editorDragIndex = index
+      try {
+        event.currentTarget?.setPointerCapture?.(event.pointerId)
+      } catch {
+        /* ignore */
+      }
+      window.addEventListener('pointermove', this.onEditorDragMove)
+      window.addEventListener('pointerup', this.endEditorDrag)
+      window.addEventListener('pointercancel', this.endEditorDrag)
+      window.addEventListener('touchmove', this.onEditorTouchMove, { passive: false })
+    },
+    endEditorDrag() {
+      this.editorDragIndex = -1
+      window.removeEventListener('pointermove', this.onEditorDragMove)
+      window.removeEventListener('pointerup', this.endEditorDrag)
+      window.removeEventListener('pointercancel', this.endEditorDrag)
+      window.removeEventListener('touchmove', this.onEditorTouchMove)
+    },
+    onEditorTouchMove(event) {
+      if (this.editorDragIndex >= 0 && event.cancelable) event.preventDefault()
+    },
+    onEditorDragMove(event) {
+      if (this.editorDragIndex < 0) return
+      const point = event.touches?.[0] || event
+      const el = document.elementFromPoint(point.clientX, point.clientY)
+      const row = el?.closest?.('[data-editor-index]')
+      if (!row) return
+      const targetIndex = Number(row.dataset.editorIndex)
+      if (!Number.isInteger(targetIndex) || targetIndex === this.editorDragIndex) return
+      const visibleIds = this.editorAddedActions.map((action) => action.id)
+      if (this.editorDragIndex >= visibleIds.length || targetIndex < 0) return
+      const [moved] = visibleIds.splice(this.editorDragIndex, 1)
+      visibleIds.splice(Math.min(targetIndex, visibleIds.length), 0, moved)
+      const rest = this.barOrder.filter((id) => !visibleIds.includes(id))
+      this.barOrder = [...visibleIds, ...rest]
+      this.editorDragIndex = targetIndex
+      this.saveBarOrder()
+    },
     updatePageSize() {
       const width = window.innerWidth || 1280
       const height = window.innerHeight || 800
@@ -612,5 +817,63 @@ export default {
 
 .help-body p {
   margin: 0 0 10px;
+}
+
+.action-editor__body {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.action-editor__section-title {
+  margin-bottom: 6px;
+  font-size: 0.82rem;
+  color: rgba(var(--v-theme-on-surface), 0.65);
+}
+
+.action-editor__empty {
+  padding: 8px 0;
+  font-size: 0.85rem;
+  color: rgba(var(--v-theme-on-surface), 0.55);
+}
+
+.action-editor__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 2px 0;
+  border-bottom: 1px solid rgba(128, 128, 128, 0.14);
+  transition: background 0.15s ease;
+}
+
+.action-editor__row:last-child {
+  border-bottom: none;
+}
+
+.action-editor__row--dragging {
+  background: rgba(var(--v-theme-primary), 0.1);
+  border-radius: 10px;
+}
+
+.action-editor__label {
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+.action-editor__handle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+  color: rgba(var(--v-theme-on-surface), 0.55);
+}
+
+.action-editor__handle:active {
+  cursor: grabbing;
+  background: rgba(var(--v-theme-primary), 0.12);
 }
 </style>

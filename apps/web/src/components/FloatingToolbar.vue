@@ -103,6 +103,24 @@
                   </v-btn-toggle>
                 </div>
                 <v-divider class="my-1" />
+                <v-list-item @click="setEnergySaving(!energySaving)">
+                  <template #prepend>
+                    <v-icon> mdi-leaf </v-icon>
+                  </template>
+                  <v-list-item-title>节能模式</v-list-item-title>
+                  <v-list-item-subtitle>关闭动态玻璃与动画，适合低配一体机</v-list-item-subtitle>
+                  <template #append>
+                    <v-switch
+                      :model-value="energySaving"
+                      color="primary"
+                      density="compact"
+                      hide-details
+                      @click.stop
+                      @update:model-value="setEnergySaving"
+                    />
+                  </template>
+                </v-list-item>
+                <v-divider class="my-1" />
                 <v-list-item @click="$emit('toggle-performance-monitor')">
                   <template #prepend>
                     <v-icon> mdi-speedometer </v-icon>
@@ -110,41 +128,6 @@
                   <v-list-item-title>性能监测</v-list-item-title>
                   <v-list-item-subtitle>帧率 / 内存 / 长任务</v-list-item-subtitle>
                 </v-list-item>
-                <v-divider class="my-1" />
-                <div class="px-4 pt-2">
-                  <div class="d-flex align-center">
-                    <v-icon class="mr-2" icon="mdi-format-size" size="20" />
-                    <span class="text-body-2">字号</span>
-                    <v-spacer />
-                    <span class="text-caption text-medium-emphasis">{{ fontSize }} px</span>
-                    <v-switch
-                      class="ml-3"
-                      color="primary"
-                      density="compact"
-                      hide-details
-                      label="自动"
-                      :model-value="autoFont"
-                      @update:model-value="$emit('toggle-auto-font', $event)"
-                    />
-                  </div>
-                  <div class="d-flex align-center justify-space-between ga-2 mt-1">
-                    <v-btn
-                      v-for="preset in fontSizePresets"
-                      :key="preset.value"
-                      :color="!autoFont && fontSize === preset.value ? 'primary' : undefined"
-                      :disabled="autoFont"
-                      :title="preset.label"
-                      :variant="!autoFont && fontSize === preset.value ? 'flat' : 'tonal'"
-                      class="font-size-preset"
-                      size="small"
-                      @click="$emit('set-font-size', preset.value)"
-                    >
-                      <span class="font-size-preset__text" :style="{ fontSize: `${preset.scale}px` }">
-                        A
-                      </span>
-                    </v-btn>
-                  </div>
-                </div>
                 <v-divider class="my-1" />
                 <v-list-item @click="setHandwriting(!handwriting)">
                   <template #prepend>
@@ -208,6 +191,34 @@
                 </div>
               </v-list>
             </v-menu>
+            <v-btn
+              v-ripple
+              :disabled="fontSize <= 16"
+              title="减小字号"
+              class="toolbar-btn toolbar-font-btn"
+              variant="text"
+              @click="$emit('zoom', 'out')"
+            >
+              A-
+            </v-btn>
+            <v-btn
+              v-ripple
+              :disabled="fontSize >= 34"
+              title="增大字号"
+              class="toolbar-btn toolbar-font-btn"
+              variant="text"
+              @click="$emit('zoom', 'up')"
+            >
+              A+
+            </v-btn>
+            <v-btn
+              v-ripple
+              title="隐藏工具栏"
+              class="toolbar-btn toolbar-collapse-btn"
+              icon="mdi-eye-off-outline"
+              variant="text"
+              @click="collapsed = true"
+            />
             <v-menu :close-on-content-click="false" :location="menuLocation">
               <template #activator="{ props }">
                 <v-btn
@@ -245,14 +256,6 @@
               variant="text"
               @click="$emit('next-day')"
             />
-            <v-btn
-              v-ripple
-              title="收起为悬浮按钮"
-              class="toolbar-btn"
-              icon="mdi-chevron-up"
-              variant="text"
-              @click="collapsed = true"
-            />
           </v-btn-group>
         </v-card>
       </glass-panel>
@@ -261,7 +264,7 @@
     <!-- Side Action Button -->
     <v-slide-x-reverse-transition>
       <v-btn
-        v-if="!isToday"
+        v-if="!isToday && managing"
         :loading="copyToTodayLoading"
         :disabled="copyToTodayLoading"
         class="side-action-btn"
@@ -327,6 +330,10 @@ export default {
       type: Boolean,
       default: false,
     },
+    managing: {
+      type: Boolean,
+      default: false,
+    },
   },
   emits: [
     'set-theme',
@@ -343,13 +350,6 @@ export default {
   ],
   data() {
     return {
-      // 字号预设按钮：小 / 标准 / 大 / 特大
-      fontSizePresets: [
-        { label: '小', value: 20, scale: 12 },
-        { label: '标准', value: 26, scale: 15 },
-        { label: '大', value: 32, scale: 18 },
-        { label: '特大', value: 40, scale: 21 },
-      ],
       collapsed: false,
       dragging: false,
       dragMoved: false,
@@ -364,6 +364,7 @@ export default {
       accentPresets: ['#1976d2', '#7c4dff', '#00a86b', '#ff7043', '#e91e63', '#00acc1'],
       autoMinimize: getSetting('display.toolbarAutoMinimize') === true,
       handwriting: getSetting('hitokoto.handwriting') === true,
+      energySaving: getSetting('performance.energySaving') === true,
       autoMinimized: false,
       rememberedPos: null,
       idleTimer: null,
@@ -426,6 +427,7 @@ export default {
     window.addEventListener('pointerdown', this.onUserActivity, true)
     window.addEventListener('keydown', this.onUserActivity, true)
     this.unwatchSettings = watchSettings(() => {
+      this.energySaving = getSetting('performance.energySaving') === true
       const next = getSetting('display.toolbarAutoMinimize') === true
       if (next === this.autoMinimize) return
       this.autoMinimize = next
@@ -497,6 +499,10 @@ export default {
     setHandwriting(value) {
       this.handwriting = value === true
       setSetting('hitokoto.handwriting', this.handwriting)
+    },
+    setEnergySaving(value) {
+      this.energySaving = value === true
+      setSetting('performance.energySaving', this.energySaving)
     },
     setFont(key, value) {
       this.fontValues[key] = value
@@ -699,6 +705,14 @@ export default {
   margin: 0 1px;
 }
 
+.toolbar-font-btn {
+  min-width: 42px !important;
+  padding: 0 8px !important;
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
 .toolbar-btn:hover {
   background: rgba(var(--v-theme-primary), 0.08) !important;
   transform: scale(1.05);
@@ -771,9 +785,10 @@ export default {
   right: 24px;
   pointer-events: auto;
   z-index: 101;
-  background: rgba(255, 255, 255, 0.9) !important;
+  background: rgb(var(--v-theme-primary)) !important;
+  color: rgb(var(--v-theme-on-primary)) !important;
   backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(var(--v-theme-primary), 0.35);
 }
 
 .date-picker-card {
@@ -822,9 +837,9 @@ export default {
   }
 
   .side-action-btn {
-    background: rgba(28, 28, 32, 0.9) !important;
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    color: white !important;
+    background: rgb(var(--v-theme-primary)) !important;
+    border: 1px solid rgba(var(--v-theme-primary), 0.35);
+    color: rgb(var(--v-theme-on-primary)) !important;
   }
 }
 

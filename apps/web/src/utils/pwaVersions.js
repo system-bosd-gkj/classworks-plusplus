@@ -22,12 +22,14 @@ export const APP_VERSION =
     : 'dev'
 
 export const LATEST_CHANGELOG = [
-  '新增正式 OOBE 引导：欢迎 → 存储方案（KV / 本地 / 分享码）→ 个性化 → 账号配置 → 主界面功能引导 → 安装与权限',
-  '动态背景支持 MP4 / MOV / WebM 视频（自动静音循环），本地视频存入 IndexedDB，GIF 继续按图片处理',
-  '课程表浮窗新增期末 / 高考倒计时（精确到秒），天气详情补充体感温度、湿度、风速、降雨概率与持续时长',
-  '作业卡片支持右键 / 长按菜单：管理卡片、作业历史记录（本地回收站）、删除此卡片',
-  '卡片管理支持拖动排序、拖到顶部删除、拖到右侧保持 2 秒移到明天',
-  '浮动工具栏默认 1 分钟自动收起并吸附左下角；一言默认使用手写字体',
+  'Beta-6：修复科目与“点击添加作业”未使用主题字体、时间/一言/课程表/顶栏透明度不统一',
+  '修复过去作业查看时隐藏工具栏按钮消失、复制到今天按钮在经典主题不可见，并改为管理时显示',
+  '模板包含多部分时，点击作业本可在下方弹窗选择具体部分',
+  '修复进入全屏后按钮仍显示“全屏”、长按时间卡片无菜单与轻微手抖取消长按的问题',
+  '随机点名支持排除学号与加强随机（联网获取股票、Bing 延迟、天气等熵源）',
+  '导入 UAF、导出 UAF/PNG/TXT/CSV/RTF/JPEG 合并为「导入/导出」菜单',
+  '字号上限限制为 34px，避免文字超出卡片；节能模式移至「主题」菜单；更新后自动弹出更新日志，可在设置→显示中重新启用',
+  '一言支持上传小于 10MB 的自定义 TXT 源（云同步），并可调整各类来源显示权重',
 ]
 
 // 历史归档版本：只用于在版本列表中展示与对照，本机没有快照时不可回退
@@ -136,9 +138,13 @@ export async function recordCurrentVersion() {
     await cleanupSnapshots(keep)
   }
   await snapshotWithRetry()
-  // 静默创建 LTS：首次运行时把当前版本标记为 LTS，并保留其快照
-  if (!getLtsVersion() && (await hasSnapshot(APP_VERSION))) {
-    setLtsVersion(APP_VERSION)
+  // 静默创建 LTS 快照：LTS 版本进入时自动标记为 LTS 并永久保留
+  if (await hasSnapshot(APP_VERSION)) {
+    if (/lts/i.test(APP_VERSION) && getLtsVersion() !== APP_VERSION) {
+      setLtsVersion(APP_VERSION)
+    } else if (!getLtsVersion()) {
+      setLtsVersion(APP_VERSION)
+    }
   }
   return getVersionHistory()
 }

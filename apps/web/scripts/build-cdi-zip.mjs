@@ -177,6 +177,15 @@ function main() {
     files: entries.length,
   }
   fs.writeFileSync(path.join(outDir, 'cdi-manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
+
+  // 同时内嵌到前端代码中，下载时直接本地生成 Blob，避免经 CDN 下载小文件卡慢
+  const generatedDir = path.join(webRoot, 'src', 'generated')
+  fs.mkdirSync(generatedDir, { recursive: true })
+  fs.writeFileSync(
+    path.join(generatedDir, 'cdiArchive.js'),
+    `/* eslint-disable */\n// 此文件由 apps/web/scripts/build-cdi-zip.mjs 自动生成，请勿手动修改\nexport const CDI_MANIFEST = ${JSON.stringify(manifest, null, 2)}\nexport const CDI_ZIP_BASE64 = '${zip.toString('base64')}'\n`,
+  )
+
   console.log(
     `[cdi] ${ZIP_NAME}: ${entries.length} 个文件, ${(zip.length / 1024).toFixed(1)} KB, sha256=${manifest.sha256.slice(0, 12)}…`,
   )

@@ -56,6 +56,7 @@
 
       <v-divider class="my-2" />
       <setting-item :setting-key="'display.showAntiScreenBurnCard'" />
+      <setting-item :setting-key="'display.showUpdateLog'" />
 
       <v-divider class="my-2" />
       <setting-item :setting-key="'display.showExamScheduleButton'" />

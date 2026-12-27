@@ -41,16 +41,41 @@
               <div class="attribute-group">
                 <div class="attribute-label">作业本名</div>
                 <div v-if="bookOptions.length" class="d-flex flex-wrap gap-1">
-                  <v-chip
-                    v-for="book in bookOptions"
-                    :key="book"
-                    class="ma-1 book-chip"
-                    color="primary"
-                    variant="tonal"
-                    @click="appendToCurrentLine(book)"
-                  >
-                    {{ book }}
-                  </v-chip>
+                  <template v-for="book in bookOptions" :key="book">
+                    <v-menu
+                      v-if="bookParts(book).length > 1"
+                      location="bottom start"
+                      :close-on-content-click="true"
+                    >
+                      <template #activator="{ props }">
+                        <v-chip
+                          v-bind="props"
+                          class="ma-1 book-chip"
+                          color="primary"
+                          variant="tonal"
+                        >
+                          {{ book }}
+                        </v-chip>
+                      </template>
+                      <v-list density="compact" min-width="160">
+                        <v-list-item
+                          v-for="part in bookParts(book)"
+                          :key="part"
+                          :title="part"
+                          @click="appendToCurrentLine(`${book} ${part}`)"
+                        />
+                      </v-list>
+                    </v-menu>
+                    <v-chip
+                      v-else
+                      class="ma-1 book-chip"
+                      color="primary"
+                      variant="tonal"
+                      @click="appendToCurrentLine(book)"
+                    >
+                      {{ book }}
+                    </v-chip>
+                  </template>
                 </div>
                 <div v-else class="text-caption text-medium-emphasis">暂无作业本</div>
               </div>
@@ -382,6 +407,12 @@ export default {
     },
   },
   methods: {
+    bookParts(book) {
+      const subjectParts = this.subjectBooks?.[book]
+      const commonParts = this.commonBooks?.[book]
+      const parts = Array.isArray(subjectParts) ? subjectParts : commonParts
+      return Array.isArray(parts) ? parts.filter(Boolean) : []
+    },
     handleClose() {
       const trimmedContent = this.content.trim()
       if (trimmedContent !== this.initialContent.trim()) {

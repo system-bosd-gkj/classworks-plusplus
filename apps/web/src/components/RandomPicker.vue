@@ -78,11 +78,32 @@
               type="number"
             />
           </div>
+          <v-text-field
+            v-model="excludeNumbers"
+            class="mt-4"
+            density="compact"
+            hide-details
+            label="排除学号（空格 / 逗号 / 斜杠分隔）"
+            placeholder="如：3 8，12/25"
+            prepend-inner-icon="mdi-account-minus"
+            variant="outlined"
+          />
+        </div>
+
+        <div class="d-flex justify-center align-center mt-4">
+          <v-switch
+            v-model="enhancedRandom"
+            color="primary"
+            density="compact"
+            hide-details
+            label="加强随机（联网熵源）"
+          />
         </div>
 
         <div class="mt-4">
           <v-btn
             :disabled="filteredStudents.length === 0"
+            :loading="preparingEntropy"
             class="start-btn"
             color="primary"
             prepend-icon="mdi-dice-multiple"
@@ -214,6 +235,13 @@
 
 <script>
 import { getSetting, setSetting } from '@/utils/settings'
+import {
+  collectEntropySeed,
+  createSeededRng,
+  randomIntWith,
+  secureRandomInt,
+  shuffleWith,
+} from '@/utils/random'
 
 export default {
   name: 'RandomPicker',
@@ -248,6 +276,10 @@ export default {
       pickerMode: getSetting('randomPicker.mode'),
       minNumber: getSetting('randomPicker.minNumber'),
       maxNumber: getSetting('randomPicker.maxNumber'),
+      excludeNumbers: getSetting('randomPicker.excludeNumbers') || '',
+      enhancedRandom: getSetting('randomPicker.enhancedRandom') === true,
+      preparingEntropy: false,
+      rngSeed: null,
     }
   },
   computed: {
@@ -262,11 +294,21 @@ export default {
       return this.attendance.exclude ? this.attendance.exclude.length : 0
     },
 
+    excludedNumberSet() {
+      const values = String(this.excludeNumbers || '')
+        .split(/[\s,，/／]+/)
+        .map((item) => Number(item.trim()))
+        .filter((item) => Number.isFinite(item) && item > 0)
+      return new Set(values)
+    },
+
     // 添加数字模式的学生列表
     numberModeStudents() {
       if (this.pickerMode !== 'number') return []
       const students = []
+      const excluded = this.excludedNumberSet
       for (let i = this.minNumber; i <= this.maxNumber; i++) {
+        if (excluded.has(i)) continue
         students.push(i.toString().padStart(2, '0') + '号')
       }
       return students
@@ -325,6 +367,8 @@ export default {
           excludeLate: getSetting('randomPicker.excludeLate'),
           excludeExcluded: getSetting('randomPicker.excludeExcluded'),
         }
+        this.excludeNumbers = getSetting('randomPicker.excludeNumbers') || ''
+        this.enhancedRandom = getSetting('randomPicker.enhancedRandom') === true
       } else {
         // 关闭对话框时清除计时器
         if (this.animationTimer) {
@@ -372,6 +416,12 @@ export default {
         setSetting('randomPicker.maxNumber', this.maxNumber)
       },
     },
+    excludeNumbers(value) {
+      setSetting('randomPicker.excludeNumbers', String(value || ''))
+    },
+    enhancedRandom(value) {
+      setSetting('randomPicker.enhancedRandom', Boolean(value))
+    },
   },
   methods: {
     open() {
@@ -387,8 +437,23 @@ export default {
         this.count--
       }
     },
-    startPicking() {
-      if (this.filteredStudents.length === 0) return
+    async startPicking() {
+      if (this.filteredStudents.length === 0 || this.preparingEntropy) return
+
+      this.preparingEntropy = true
+      try {
+        if (this.enhancedRandom) {
+          const entropy = await collectEntropySeed()
+          this.rngSeed = entropy.seed
+        } else {
+          this.rngSeed = null
+        }
+      } catch (error) {
+        this.$message?.error?.('加强随机失败', error?.message || '未能获取随机熵源')
+        return
+      } finally {
+        this.preparingEntropy = false
+      }
 
       this.isPickingStarted = true
 
@@ -414,6 +479,7 @@ export default {
       const totalSteps = 5 // 动画总步数
       let currentStep = 0
       const intervalTime = 50 // 初始间隔时间
+      const rng = this.rngSeed != null ? createSeededRng(this.rngSeed + 7919) : null
 
       const animate = () => {
         // 清除之前的高亮
@@ -424,7 +490,7 @@ export default {
         for (let i = 0; i < this.count; i++) {
           let randomIndex
           do {
-            randomIndex = Math.floor(Math.random() * this.animationStudents.length)
+            randomIndex = randomIntWith(this.animationStudents.length, rng)
           } while (indices.includes(randomIndex))
           indices.push(randomIndex)
         }
@@ -452,8 +518,9 @@ export default {
     finishPicking() {
       this.isAnimating = false
 
-      // 随机选择学生
-      const shuffled = [...this.filteredStudents].sort(() => 0.5 - Math.random())
+      // 使用安全随机 / 加强随机种子洗牌
+      const rng = this.rngSeed != null ? createSeededRng(this.rngSeed) : null
+      const shuffled = shuffleWith(this.filteredStudents, rng)
       this.pickedStudents = shuffled.slice(0, this.count)
     },
     resetPicker() {
@@ -470,7 +537,7 @@ export default {
       if (this.remainingStudents.length === 0) return
 
       // 从剩余学生中随机选择一个
-      const randomIndex = Math.floor(Math.random() * this.remainingStudents.length)
+      const randomIndex = secureRandomInt(this.remainingStudents.length)
       const newStudent = this.remainingStudents[randomIndex]
 
       // 替换指定位置的学生
