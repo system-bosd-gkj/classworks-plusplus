@@ -197,7 +197,7 @@ export default {
 
     // 打开独立的管理后台
     openAdminConsole() {
-      window.open('https://classworksgongadmin.traesite.cn', '_blank', 'noopener')
+      window.open('https://classworksgongadministrator.pages.dev', '_blank', 'noopener')
     },
 
     // 保存所有本地设置到全局
